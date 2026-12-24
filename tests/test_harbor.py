@@ -145,21 +145,29 @@ def test_channel_0_is_not_sent(tmp_path, hw):
 
 # ---------------------------------------------------------------- the GameCube unit
 class FakeDevice:
-    def __init__(self, replies=None):
-        self.sent, self.replies, self.unplugged = [], {0x02: 2, 0x13: 0, 0x11: 39, 0x04: 0, 0x05: 0, 0x12: 7,
-                                                   **(replies or {})}, False
+    """state: the replies to 0x02 after unlocking, one after the other; the last one stays."""
+    def __init__(self, replies=None, state=(1,), locked=2):
+        self.sent, self.unplugged = [], False
+        self.replies = {0x13: 0, 0x11: 39, 0x04: 0, 0x05: 0, 0x12: 7, **(replies or {})}
+        self.states, self.state = list(state), locked
 
     def ctrl_transfer(self, kind, request, value, index, length, timeout):
         assert (kind, length) == (0xC0, 1)
         if self.unplugged:
             raise OSError("No such device")
         self.sent.append((request, value, index))
-        return bytes([self.replies[request]])
+        if request != 0x02:
+            return bytes([self.replies[request]])
+        if any(r[0] == 0x13 for r in self.sent):
+            self.state = self.states.pop(0) if len(self.states) > 1 else self.states[0]
+        return bytes([self.state])
 
 
 def make_unit(*devices):
     devices = list(devices)
-    return Msa500(lambda text: None, [0x87FB, 0xA207], lambda: devices.pop(0))
+    unit = Msa500(lambda text: None, [0x87FB, 0xA207], lambda: devices.pop(0))
+    unit.DRIVE_CHECK_S = 0.3
+    return unit
 
 
 def test_launch_and_stop():
@@ -167,8 +175,8 @@ def test_launch_and_stop():
     unit = make_unit(d)
     unit.launch(12, 1)
     unit.stop(1)
-    assert d.sent == [(0x02, 0, 0), (0x13, 0x87FB, 0xA207), (0x11, 0, 0), (0x12, 0xFE, 0), (0x04, 2 << 8 | 12, 1),
-                      (0x05, 0, 1)]
+    assert d.sent == [(0x02, 0, 0), (0x13, 0x87FB, 0xA207), (0x02, 0, 0), (0x11, 0, 0), (0x12, 0xFE, 0),
+                      (0x04, 2 << 8 | 12, 1), (0x02, 0, 0), (0x05, 0, 1)]
     assert unit.status == "connected"
 
 
@@ -181,11 +189,43 @@ def test_unit_was_restarted():
     assert new.sent[-1] == (0x05, 0, 0) and (0x13, 0x87FB, 0xA207) in new.sent
 
 
-@pytest.mark.parametrize("replies, text", [({0x04: 4}, "empty"), ({0x04: 1}, "no GameCube"), ({0x02: 3}, "bootloader"),
-                                           ({0x13: 1}, "unlock key"), ({0x04: 99}, "unknown status 99")])
+@pytest.mark.parametrize("replies, text", [({0x04: 4}, "empty"), ({0x04: 1}, "no GameCube"), ({0x13: 1}, "unlock key"),
+                                           ({0x04: 99}, "unknown status 99")])
 def test_unit_errors(replies, text):
     with pytest.raises(HardwareError, match=text):
         make_unit(FakeDevice(replies)).launch(12, 0)
+
+
+def test_only_the_bootloader():
+    with pytest.raises(HardwareError, match="bootloader"):
+        make_unit(FakeDevice(locked=3)).launch(12, 0)
+
+
+def test_unit_looks_at_its_drive_after_unlocking():
+    d = FakeDevice(state=(0, 0, 1))
+    make_unit(d).stop(0)
+    assert d.sent[-1] == (0x05, 0, 0)
+
+
+def test_unit_still_starting():             # 0x05 would only be answered once the drive is up
+    d = FakeDevice({0x04: 5}, state=(0,))
+    unit = make_unit(d)
+    unit.stop(0)
+    assert (0x05, 0, 0) not in d.sent and "still starting" in unit.status
+    with pytest.raises(HardwareError, match="still starting"):
+        unit.launch(12, 0)
+
+
+@pytest.mark.parametrize("state, text", [(4, "main board"), (5, "doesn't react"), (6, "password feature"), (7, "cable"),
+                                         (8, "refused")])
+def test_unit_with_a_fault(state, text):    # and here never
+    d = FakeDevice({0x04: 5}, state=(state,))
+    unit = make_unit(d)
+    with pytest.raises(HardwareError, match=text):
+        unit.stop(0)
+    assert (0x05, 0, 0) not in d.sent
+    with pytest.raises(HardwareError, match=text):
+        unit.launch(12, 0)
 
 
 # ---------------------------------------------------------------- its driver on Windows

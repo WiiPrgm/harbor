@@ -4,17 +4,23 @@ Vendor control requests with a one-byte status as the reply. The unit is opened 
 after a USB error, so it can be plugged in or restarted while harbor runs.
 """
 import threading
+import time
 
 from .hardware import HardwareError, controller_number
 
 VID, PID = 0x1398, 0x0001
 IN = 0xC0                                   # vendor request, device to host
 TIMEOUT_MS = 15000
-READY, BOOTLOADER = 1, 3
+STARTING, BOOTLOADER = 0, 3
 
-NOT_READY = "the unit isn't ready (locked, still starting, or a drive problem)"
-LAUNCH = {1: "there is no GameCube in that slot", 2: "that bank doesn't exist", 3: "bad channel", 4: "that bank is empty",
-          5: NOT_READY}
+# Replies to 0x02, read from the 1.07 firmware (0x105DE). FAULTS last until the unit is restarted.
+FAULTS = {4: "the unit's main board has a fault (its FPGA doesn't load)", 5: "the unit's drive doesn't react",
+          6: "the unit's drive has no password feature, so the unit doesn't use it",
+          7: "the unit can't exchange data with its drive (cable or adapter)",
+          8: "the unit's drive refused LodgeNet's password"}
+STATE = {STARTING: "the unit is still starting, try again in a minute", 2: "the unit is locked", **FAULTS}
+NOT_READY = 5                               # 0x04's reply; 0x02 then says why
+LAUNCH = {1: "there is no GameCube in that slot", 2: "that bank doesn't exist", 3: "bad channel", 4: "that bank is empty"}
 STOP = {1: "there is no GameCube in that slot"}
 
 
@@ -47,6 +53,8 @@ def _request(dev, request, value=0, index=0):
 
 
 class Msa500:
+    DRIVE_CHECK_S = 3                       # the unit looks at its drive only after it has been unlocked
+
     def __init__(self, log, unlock_key, open_device=_open):
         self.log, self.key, self.open_device = log, unlock_key, open_device
         self.dev = None
@@ -59,10 +67,13 @@ class Msa500:
             raise HardwareError("the GameCube unit has no working firmware, only its bootloader")
         if _request(dev, 0x13, *self.key):
             raise HardwareError("the GameCube unit refused the unlock key")
+        give_up = time.monotonic() + self.DRIVE_CHECK_S
+        while _request(dev, 0x02) == STARTING and time.monotonic() < give_up:
+            time.sleep(0.1)
         self.log("GC   connected, %d banks" % _request(dev, 0x11))
         self.dev = dev
 
-    def _send(self, request, value, index):
+    def _send(self, request, value=0, index=0):
         """Send a command and return its status. After a USB error the unit is opened again and the command sent once
         more: launching a bank or stopping a slot twice does no harm."""
         for attempt in (1, 2):
@@ -78,7 +89,19 @@ class Msa500:
     def _command(self, name, request, value, index, errors):
         with self.lock:
             try:
+                if request == 0x05:
+                    # The unit answers 0x05 only when its drive is up, and never if there is a fault
+                    state = self._send(0x02)
+                    if state == STARTING:
+                        self.status = STATE[STARTING]
+                        self.log("GC   %s: not needed, the unit is still starting" % name)
+                        return
+                    if state in FAULTS:
+                        raise HardwareError(FAULTS[state])
                 status = self._send(request, value, index)
+                if request == 0x04 and status == NOT_READY:
+                    state = self._send(0x02)
+                    raise HardwareError(STATE.get(state, "the unit isn't ready (state %d)" % state))
             except HardwareError as e:
                 self.status = str(e)
                 raise HardwareError("%s: %s" % (name, e))
