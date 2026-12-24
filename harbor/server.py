@@ -1,0 +1,151 @@
+"""The web server: the two menu pages, the control page, and the way keys come in from outside.
+
+GET  /1, /2 ...      the menu of a screen, for the monitors
+GET  /               the control page
+GET  /events         server-sent events: the whole state after every change
+POST /api/key        {"screen": 1, "key": "up"}  or  {"terminal": 1, "key": "up"}
+"""
+import json
+import mimetypes
+import re
+import threading
+import time
+import uuid
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+from .config import RATINGS, ROOT
+from .screen import KEYS
+
+WEB, COVERS = ROOT / "harbor" / "web", ROOT / "covers"
+COVER_TYPES = (".jpg", ".jpeg", ".png", ".webp")
+PING_SECONDS = 15
+mimetypes.add_type("font/woff2", ".woff2")          # not in every system's list
+
+
+class Hub:
+    """The state the pages show. changed() wakes every connected page."""
+
+    def __init__(self, config, games):
+        self.config, self.games = config, games
+        self.screens, self.gamecube, self.keyserver = [], None, None     # filled in by app.py
+        self.lines = []
+        self.run = uuid.uuid4().hex         # a new one per start, so pages know when to reload
+        self.version = 0
+        self.condition = threading.Condition()
+
+    def changed(self):
+        with self.condition:
+            self.version += 1
+            self.condition.notify_all()
+
+    def log(self, text):
+        line = time.strftime("%H:%M:%S  ") + text
+        with self.condition:
+            print(line, flush=True)
+            self.lines = self.lines[-199:] + [line]
+        self.changed()
+
+    def snapshot(self):
+        return {"run": self.run, "screens": [s.snapshot() for s in self.screens], "log": self.lines[-60:],
+                "gamecube": self.gamecube.status, "keyserver": self.keyserver.status}
+
+    def press(self, message):
+        """Handle a key message. Returns an error text, or None."""
+        key, number, terminal = (message.get(k) for k in ("key", "screen", "terminal"))
+        if key not in KEYS:
+            return "key has to be one of: " + ", ".join(KEYS)
+        for s in self.screens:
+            if number == s.number or (number is None and terminal == s.config.terminal):
+                s.press(key)
+                return None
+        return "there is no such screen or terminal"
+
+    def menu(self):
+        covers = {}
+        for f in COVERS.iterdir() if COVERS.is_dir() else ():
+            if f.stem.isdigit() and f.suffix.lower() in COVER_TYPES:
+                covers[int(f.stem)] = "/covers/" + f.name
+        m = self.config.menu
+        return {"play_time": m["play_time"], "price": m["price"], "stretch": m["stretch"],
+                "games": [{"title": g.title, "rating": g.rating, "rating_text": RATINGS[g.rating], "text": g.text,
+                           "cover": covers.get(g.bank)} for g in self.games]}
+
+
+class Handler(BaseHTTPRequestHandler):
+    hub = None                              # set by make_server()
+
+    def log_message(self, *_):
+        pass
+
+    def _send(self, status, body, kind):
+        if isinstance(body, (dict, list)):
+            body = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", kind)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        self.wfile.write(body)
+
+    def _json(self, status, value):
+        self._send(status, value, "application/json")
+
+    def _file(self, path):
+        kind = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
+        self._send(200, path.read_bytes(), kind + ("; charset=utf-8" if kind.startswith("text/") else ""))
+
+    def do_GET(self):
+        path = self.path.split("?")[0]
+        if path == "/":
+            return self._file(WEB / "control.html")
+        if re.fullmatch(r"/\d+", path) and 1 <= int(path[1:]) <= len(self.hub.screens):
+            return self._file(WEB / "screen.html")
+        if path == "/events":
+            return self._events()
+        if path == "/api/menu":
+            return self._json(200, self.hub.menu())
+        for prefix, folder in (("/web/", WEB), ("/covers/", COVERS)):
+            if path.startswith(prefix):
+                file = (folder / path[len(prefix):]).resolve()
+                if file.is_relative_to(folder.resolve()) and file.is_file():
+                    return self._file(file)
+        self._json(404, {"error": "not found"})
+
+    def do_POST(self):
+        if self.path != "/api/key":
+            return self._json(404, {"error": "not found"})
+        # A web page elsewhere can't send this content type without permission, so it can't press keys here
+        if self.headers.get_content_type() != "application/json":
+            return self._json(415, {"error": "send application/json"})
+        try:
+            message = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)))
+        except ValueError:
+            message = None
+        error = self.hub.press(message) if isinstance(message, dict) else "not a JSON object"
+        self._json(400 if error else 200, {"error": error} if error else {"ok": True})
+
+    def _events(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.send_header("Cache-Control", "no-cache")
+        self.end_headers()
+        hub, seen = self.hub, None
+        try:
+            while True:
+                with hub.condition:
+                    if hub.version == seen:
+                        hub.condition.wait(PING_SECONDS)
+                    new, seen = hub.version != seen, hub.version
+                self.wfile.write(b"data: " + json.dumps(hub.snapshot()).encode() + b"\n\n" if new else b": ping\n\n")
+                self.wfile.flush()
+        except OSError:                     # the page was closed
+            pass
+
+
+def make_server(hub):
+    class BoundHandler(Handler):
+        pass
+    BoundHandler.hub = hub
+    server = ThreadingHTTPServer((hub.config.server["listen"], hub.config.server["port"]), BoundHandler)
+    server.daemon_threads = True
+    return server

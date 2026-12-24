@@ -1,0 +1,28 @@
+/* The control page, in the colours of the design's side panel */
+:root{
+  --bg:#eef0f3; --fg:#1d2026; --muted:#5d6470; --card:#ffffff; --line:#d6dae1; --gcA:#1fa34a; --gcB:#d7342b;
+  --f-ui:"Source Sans 3",system-ui,sans-serif; --f-mono:"Source Code Pro",ui-monospace,monospace; color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){:root{--bg:#15171b; --fg:#e7e9ee; --muted:#9aa1ad; --card:#1e2127; --line:#30343c}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 var(--f-ui)}
+.wrap{max-width:1360px;margin:0 auto;padding:20px 16px 32px}
+h1{font-size:30px;margin:0 0 4px}
+.status{display:grid;grid-template-columns:auto 1fr;gap:2px 14px;margin:0 0 16px} .status dt{color:var(--muted)} .status dd{margin:0}
+.screens{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,460px),1fr));gap:18px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px}
+.card h2{font-size:15px;margin:0 0 10px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+iframe{display:block;width:100%;aspect-ratio:16/9;border:0;border-radius:6px;background:#000;margin-bottom:14px}
+iframe:focus{outline:3px solid #5b55a8}
+.pad{display:grid;grid-template-columns:repeat(3,44px) 130px;grid-template-rows:repeat(3,44px);gap:6px;justify-content:center}
+.pad button{font-family:var(--f-ui);border:0;cursor:pointer;color:#fff;font-weight:700}
+.pad button:focus-visible{outline:3px solid #5b55a8;outline-offset:2px}
+.dp{background:#3a3d48;border-radius:8px;font-size:18px}
+.dp.u{grid-column:2;grid-row:1}.dp.l{grid-column:1;grid-row:2}.dp.r{grid-column:3;grid-row:2}.dp.d{grid-column:2;grid-row:3}
+.face{grid-column:4;grid-row:1/4;position:relative}
+.face .A{position:absolute;left:52px;top:44px;width:64px;height:64px;border-radius:50%;background:var(--gcA);font-size:24px}
+.face .B{position:absolute;left:14px;top:96px;width:44px;height:44px;border-radius:50%;background:var(--gcB);font-size:16px}
+.face .S{position:absolute;left:44px;top:2px;width:80px;height:34px;border-radius:17px;background:#3a3d48;font-size:13px;letter-spacing:.08em}
+.keys{color:var(--muted);margin:12px 0}
+kbd{font-family:var(--f-mono);font-size:13px;background:var(--card);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px}
+#log{font:13px/1.5 var(--f-mono);margin:0;height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

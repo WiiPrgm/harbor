@@ -1,0 +1,74 @@
+"""Put the parts together and run them."""
+import argparse
+import signal
+import threading
+import time
+
+from . import __version__
+from .config import ConfigError, load, load_games
+from .hardware import LogGameCube, LogKeyServer
+from .kiosk import Kiosk
+from .msa500 import Msa500
+from .screen import Screen
+from .server import Hub, make_server
+
+
+def make_gamecube(config, log, demo):
+    driver = "log" if demo else config.gamecube["driver"]
+    if driver == "log":
+        return LogGameCube(log)
+    if driver == "msa500":
+        return Msa500(log, config.gamecube["unlock_key"])
+    raise ConfigError("harbor.toml: driver in [gamecube] has to be \"msa500\" or \"log\"")
+
+
+def make_keyserver(config, log, demo):
+    driver = "log" if demo else config.keyserver["driver"]
+    if driver == "log":
+        return LogKeyServer(log)
+    if driver == "eicp":
+        raise ConfigError("harbor.toml: the \"eicp\" key server driver isn't written yet, it needs the message format. "
+                          "Use \"log\" for now.")
+    raise ConfigError("harbor.toml: driver in [keyserver] has to be \"log\" or \"eicp\"")
+
+
+def build(config, games, demo=False):
+    """The hub with its screens and drivers, nothing started yet."""
+    hub = Hub(config, games)
+    hub.gamecube, hub.keyserver = make_gamecube(config, hub.log, demo), make_keyserver(config, hub.log, demo)
+    hub.screens = [Screen(i, s, games, hub.gamecube, hub.keyserver, config.gamecube["boot_seconds"], hub.log, hub.changed)
+                   for i, s in enumerate(config.screens, 1)]
+    return hub
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="harbor", description="The LodgeNet GameCube menu on two TVs.")
+    parser.add_argument("--demo", action="store_true", help="only log the commands, for the GameCube unit too")
+    parser.add_argument("--no-kiosk", action="store_true", help="don't open the menus on the monitors")
+    parser.add_argument("--version", action="version", version="harbor " + __version__)
+    args = parser.parse_args()
+    try:
+        config = load()
+        hub = build(config, load_games(), args.demo)
+        server = make_server(hub)
+    except ConfigError as e:
+        return "harbor: %s" % e
+    except OSError as e:
+        return "harbor: can't listen on %s:%d (%s). Is harbor already running?" % (
+            config.server["listen"], config.server["port"], e)
+    hub.log("harbor %s, %d games. Control page: http://127.0.0.1:%d/" % (
+        __version__, len(hub.games), config.server["port"]))
+    hub.keyserver.start(lambda terminal, key: hub.press({"terminal": terminal, "key": key}))
+    for s in hub.screens:
+        s.start()
+    kiosk = Kiosk(config, hub.log)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    if not args.no_kiosk:
+        kiosk.start()
+    signal.signal(signal.SIGTERM, signal.default_int_handler)       # stop the same way as with Ctrl-C
+    signal.signal(signal.SIGINT, signal.default_int_handler)
+    try:
+        while True:
+            time.sleep(3600)
+    except KeyboardInterrupt:
+        kiosk.stop()

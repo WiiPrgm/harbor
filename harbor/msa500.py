@@ -1,0 +1,94 @@
+"""The GameCube unit (MSA-500) on USB: launch and stop games. The commands are the ones n0vacube uses.
+
+Vendor control requests with a one-byte status as the reply. The unit is opened when it is first needed and opened again
+after a USB error, so it can be plugged in or restarted while harbor runs.
+"""
+import threading
+
+from .hardware import HardwareError
+
+VID, PID = 0x1398, 0x0001
+IN = 0xC0                                   # vendor request, device to host
+TIMEOUT_MS = 15000
+READY, BOOTLOADER = 1, 3
+
+NOT_READY = "the unit isn't ready (locked, still starting, or a drive problem)"
+LAUNCH = {1: "there is no GameCube in that slot", 2: "that bank doesn't exist", 3: "bad channel", 4: "that bank is empty",
+          5: NOT_READY}
+STOP = {1: "there is no GameCube in that slot"}
+
+
+def _open():
+    try:
+        import usb.core
+    except ImportError:
+        raise HardwareError("pyusb is missing: pip install -r requirements.txt")
+    try:
+        import libusb_package
+        backend = libusb_package.get_libusb1_backend()
+    except ImportError:
+        backend = None                      # pyusb falls back to the system libusb
+    try:
+        dev = usb.core.find(idVendor=VID, idProduct=PID, backend=backend)
+    except usb.core.NoBackendError:
+        raise HardwareError("libusb is missing: pip install libusb-package")
+    if dev is None:
+        raise HardwareError("no GameCube unit found on USB (%04X:%04X)" % (VID, PID))
+    try:
+        dev.set_configuration()
+    except (usb.core.USBError, NotImplementedError) as e:
+        raise HardwareError("the GameCube unit is there, but can't be used (%s). Linux: install 99-harbor.rules. "
+                            "Windows: give it the WinUSB driver with Zadig." % e)
+    return dev
+
+
+def _request(dev, request, value=0, index=0):
+    return bytes(dev.ctrl_transfer(IN, request, value, index, 1, TIMEOUT_MS))[0]
+
+
+class Msa500:
+    def __init__(self, log, unlock_key, open_device=_open):
+        self.log, self.key, self.open_device = log, unlock_key, open_device
+        self.dev = None
+        self.lock = threading.Lock()        # both screens share the unit
+        self.status = "not connected yet"
+
+    def _connect(self):
+        dev = self.open_device()
+        if _request(dev, 0x02) == BOOTLOADER:
+            raise HardwareError("the GameCube unit has no working firmware, only its bootloader")
+        if _request(dev, 0x13, *self.key):
+            raise HardwareError("the GameCube unit refused the unlock key")
+        self.log("GC   connected, %d banks" % _request(dev, 0x11))
+        self.dev = dev
+
+    def _send(self, request, value, index):
+        """Send a command and return its status. After a USB error the unit is opened again and the command sent once
+        more: launching a bank or stopping a slot twice does no harm."""
+        for attempt in (1, 2):
+            try:
+                if self.dev is None:
+                    self._connect()
+                return _request(self.dev, request, value, index)
+            except OSError as e:            # usb.core.USBError is one
+                self.dev = None
+                if attempt == 2:
+                    raise HardwareError("USB error: %s" % e)
+
+    def _command(self, name, request, value, index, errors):
+        with self.lock:
+            try:
+                status = self._send(request, value, index)
+            except HardwareError as e:
+                self.status = str(e)
+                raise HardwareError("%s: %s" % (name, e))
+            self.status = "connected"
+        if status:
+            raise HardwareError("%s: %s" % (name, errors.get(status, "unknown status %d" % status)))
+        self.log("GC   %s: done" % name)
+
+    def launch(self, bank, slot):
+        self._command("StartGame bank %d on GameCube %d" % (bank, slot), 0x04, bank, slot, LAUNCH)
+
+    def stop(self, slot):
+        self._command("StopGame on GameCube %d" % slot, 0x05, 0, slot, STOP)

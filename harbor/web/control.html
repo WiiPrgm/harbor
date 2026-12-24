@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>harbor control</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/fonts.css">
+<link rel="stylesheet" href="/web/control.css">
+</head>
+<body>
+<div class="wrap">
+  <h1>harbor</h1>
+  <dl class="status"><dt>GameCube unit</dt><dd id="gamecube">–</dd><dt>Key server</dt><dd id="keyserver">–</dd></dl>
+  <div class="screens" id="screens"></div>
+  <p class="keys">Keyboard: click a screen, then <kbd>↑</kbd> <kbd>↓</kbd> move, <kbd>←</kbd> <kbd>→</kbd> page,
+    <kbd>Enter</kbd> A, <kbd>Esc</kbd> B, <kbd>M</kbd> MENU.</p>
+  <section class="card"><h2>Log</h2><pre id="log" tabindex="0"></pre></section>
+</div>
+
+<template id="screen">
+  <section class="card">
+    <h2></h2>
+    <iframe></iframe>
+    <div class="pad" role="group">
+      <button class="dp u" data-key="up" aria-label="Up">▲</button>
+      <button class="dp l" data-key="left" aria-label="Left">◀</button>
+      <button class="dp r" data-key="right" aria-label="Right">▶</button>
+      <button class="dp d" data-key="down" aria-label="Down">▼</button>
+      <div class="face"><button class="S" data-key="menu">MENU</button>
+        <button class="A" data-key="a">A</button><button class="B" data-key="b">B</button></div>
+    </div>
+  </section>
+</template>
+<script src="/web/control.js"></script>
+</body>
+</html>

@@ -1,0 +1,41 @@
+# harbor's settings. On the first start this file is copied to harbor.toml: change that one, git ignores it.
+
+[server]
+listen = "127.0.0.1"        # "0.0.0.0" also opens the control page to other computers. It has no password.
+port = 8080
+
+[keyserver]
+driver = "log"              # "log" only writes down what would be sent. "eicp" is the real one, not finished yet.
+host = "10.20.1.128"
+port = 51511
+
+[gamecube]
+driver = "msa500"           # the GameCube unit on USB. "log" only writes down what would be sent.
+unlock_key = [0x87FB, 0xA207]       # firmware 1.07
+boot_seconds = 10           # how long "Starting ..." stays up before the TV goes to the GameCube
+
+[menu]
+play_time = "60 minutes of play time for"   # the line on the order screen. "" leaves the line out.
+price = "$6.95 + tax"
+stretch = false             # true fills a 4:3 TV instead of adding black bars
+
+[kiosk]
+browser = ""                # path to Chromium, Chrome or Edge if harbor doesn't find it
+extra_flags = []
+
+# One block per monitor. Channel 0 = not set yet: harbor then skips changing the channel and says so in the log.
+[[screen]]
+name = "Screen 1"
+terminal = 1                # the key server's terminal: its keys control this screen and its TV gets tuned
+menu_channel = 0
+gamecube_channel = 0
+gamecube_slot = 0           # which GameCube of the unit (0 to 3)
+monitor = 1                 # 1 = the leftmost
+
+[[screen]]
+name = "Screen 2"
+terminal = 2
+menu_channel = 0
+gamecube_channel = 0
+gamecube_slot = 1
+monitor = 2

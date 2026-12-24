@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+.venv/
+venv/
+harbor.toml
+covers/*
+!covers/README.md

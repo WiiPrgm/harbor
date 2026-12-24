@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>harbor</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/fonts.css">
+<link rel="stylesheet" href="/web/stage.css">
+</head>
+<body>
+<div class="stage" id="stage" hidden>
+
+  <section class="scr" id="browse">
+    <div class="abs head">Nintendo GameCube</div><div class="abs rule"></div>
+    <div class="abs coverWrap"><div class="cover"><div class="ttl"></div><div class="esrb"><b></b><span></span></div></div></div>
+    <div class="abs rows" id="rows"></div>
+    <div class="abs pager l" id="prev"><span class="n"></span>◀ More</div>
+    <div class="abs pager r" id="next">More ▶<span class="n"></span></div>
+    <div class="abs screenof" id="screenof"></div>
+    <div class="abs footbar"><span class="b"><span class="pill-menu">MENU</span> Main Menu</span><span class="b"><span class="star">✱</span> Back</span></div>
+  </section>
+
+  <section class="scr" id="info">
+    <div class="abs head">Nintendo GameCube</div><div class="abs rule"></div>
+    <div class="abs ic"><div class="cover"><div class="ttl"></div><div class="esrb"><b></b><span></span></div></div></div>
+    <div class="abs ititle" id="title"></div>
+    <div class="abs idesc" id="text"></div>
+    <div class="abs priceband" id="offer"><span id="playtime"></span><span class="amt" id="price"></span></div>
+    <div class="abs morebtn l" id="prevGame">◀ More</div>
+    <div class="abs morebtn r" id="nextGame">More ▶</div>
+    <div class="abs orderbtn"><span class="order-chip">ORDER</span> Order Play Time</div>
+    <div class="abs footbar"><span class="b"><span class="pill-menu">MENU</span> Main Menu</span><span class="b"><span class="star">✱</span> Back</span></div>
+  </section>
+
+  <section class="scr" id="loading">
+    <div class="dim"></div>
+    <div class="abs popup"><h2>Starting <span class="game"></span></h2>
+      <p>Loading on the game console. Pick up the controller — the game appears on this TV when the countdown ends.</p>
+      <p>Press <b style="color:#fff">MENU</b> to cancel.</p>
+      <div class="secs" id="secs"></div><div class="prog"><i id="bar"></i></div>
+      <div class="pfoot"><span class="gcdot b">B</span> Cancel</div></div>
+  </section>
+
+  <section class="scr" id="playing">
+    <div class="vid"><div class="big game"></div><div class="small">now playing on the GameCube · MENU to quit</div></div>
+  </section>
+
+  <section class="scr" id="quit">
+    <div class="dim"></div>
+    <div class="abs popup short"><h2>Quit <span class="game"></span>?</h2>
+      <p>Unsaved progress in the game will be lost.</p>
+      <div class="pfoot"><span class="gcdot a">A</span> Quit to menu<span class="gcdot b">B</span> Keep playing</div></div>
+  </section>
+
+  <section class="scr" id="error">
+    <div class="dim"></div>
+    <div class="abs popup short"><h2><span class="game"></span></h2>
+      <p>This game can't be started right now. Please try again, or choose another game.</p>
+      <div class="pfoot"><span class="gcdot b">B</span> Back</div></div>
+  </section>
+
+</div>
+<script src="/web/screen.js"></script>
+</body>
+</html>
