@@ -14,7 +14,7 @@ import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .config import RATINGS, ROOT
-from .screen import KEYS
+from .screen import KEYS, LOST
 
 WEB, COVERS = ROOT / "harbor" / "web", ROOT / "covers"
 COVER_TYPES = (".jpg", ".jpeg", ".png", ".webp")
@@ -48,6 +48,12 @@ class Hub:
     def snapshot(self):
         return {"run": self.run, "screens": [s.snapshot() for s in self.screens], "log": self.lines[-60:],
                 "gamecube": self.gamecube.status, "keyserver": self.keyserver.status}
+
+    def lost(self, slot):
+        """The game on a GameCube is gone."""
+        for s in self.screens:
+            if s.config.gamecube_slot == slot:
+                s.press(LOST)
 
     def press(self, message):
         """Handle a key message. Returns an error text, or None."""

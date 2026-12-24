@@ -66,6 +66,7 @@ def main():
     if sys.platform == "win32" and not args.demo and config.gamecube["driver"] == "msa500":
         winusb.setup(hub.log)
     hub.keyserver.start(lambda terminal, key: hub.press({"terminal": terminal, "key": key}))
+    hub.gamecube.start(hub.lost)
     for s in hub.screens:
         s.start()
     kiosk = Kiosk(config, hub.log)

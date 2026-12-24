@@ -42,6 +42,10 @@ class KeyServerSim:
         self.routes, self.mux, self.highest, self.streams = {}, {}, 0, {}
 
     def switch_off(self):
+        try:                                # else the waiting accept() still takes one more connection
+            self.listener.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
         self.listener.close()
         self.drop()
 

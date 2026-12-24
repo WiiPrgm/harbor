@@ -7,6 +7,8 @@ the hardware doesn't hold up the other.
                                                       | +------B--------|--------+
                                                       +--------A--------+
 
+"error" also follows when the GameCube unit was restarted while a game was started.
+
 The TV shows the GameCube's channel only while the state is "playing", otherwise harbor's own picture. Outside "playing" a
 started game is paused and its play time doesn't count.
 """
@@ -18,6 +20,7 @@ import time
 from .hardware import HardwareError
 
 KEYS = ("up", "down", "left", "right", "a", "b", "menu")
+LOST = "lost"                               # comes in like a key: the GameCube unit was restarted, so the game is gone
 PER_PAGE = 6
 ANSWER_SECONDS = 300                        # how long "time is up" waits for an answer before the game is stopped
 
@@ -189,7 +192,10 @@ class Screen(threading.Thread):
 
     # ---- keys
     def key(self, key):
-        getattr(self, "_key_" + self.state)(key)
+        if key != LOST:
+            getattr(self, "_key_" + self.state)(key)
+        elif self.state in ("loading", "playing", "quit", "timeup"):
+            self._failed("the GameCube unit was restarted, %s is gone" % self.game.title)
 
     def _key_browse(self, key):
         last, page = len(self.games) - 1, self.selected // PER_PAGE

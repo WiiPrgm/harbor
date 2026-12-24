@@ -93,6 +93,7 @@ Keys: `up down left right a b menu`. `"screen": 1` works instead of `"terminal"`
 | MENU while playing, or time is up | pause | clear the route, tune to the menu, which asks |
 | Keep playing | resume, once the TV shows the game | route the keys, tune to the GameCube |
 | Quit, cancel, or an error | stop the slot | clear the route, tune to the menu |
+| The GameCube unit was restarted | the game is gone. Noticed within about 10 seconds | clear the route, tune to the menu, which says so |
 | MENU in the menu, or while watching TV | | tune to the menu |
 
 ## Files

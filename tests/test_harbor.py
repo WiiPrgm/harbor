@@ -18,7 +18,7 @@ from harbor.config import Config, ConfigError, load_games           # noqa: E402
 from harbor.hardware import HardwareError                           # noqa: E402
 from harbor.msa500 import Msa500                                    # noqa: E402
 from harbor import screen as screen_module                         # noqa: E402
-from harbor.screen import Screen                                    # noqa: E402
+from harbor.screen import LOST, Screen                                  # noqa: E402
 from harbor.server import make_server                               # noqa: E402
 
 EXAMPLE = (ROOT / "harbor.example.toml").read_text("utf-8")
@@ -120,6 +120,16 @@ def test_failure_stops_the_game_and_tells_the_guest(screen, hw, broken):
     assert screen.state == "error" and hw.take()[-3:] == STOPPED
     press(screen, "b")
     assert screen.state == "info"
+
+
+@pytest.mark.parametrize("keys, state", [("", "browse"), ("a", "info"), ("aa", "error"), ("aat", "error"), ("aatm", "error")])
+def test_the_unit_was_restarted(screen, hw, keys, state):
+    for k in keys:
+        screen.key({"a": "a", "m": "menu"}[k]) if k != "t" else [screen.tick() for _ in range(3)]
+    hw.take()
+    screen.key(LOST)
+    assert screen.state == state and hw.take() == (STOPPED if state == "error" else [])
+    assert screen.next_tick is None and screen.clock is None and not screen.paused
 
 
 def test_menu_brings_the_menu_back_on_a_tv_that_shows_something_else(screen, hw):
@@ -295,6 +305,28 @@ def test_unit_was_restarted():
     assert new.sent[-1] == (0x05, 0, 0) and (0x13, 0x87FB, 0xA207) in new.sent
 
 
+def test_a_restart_ends_the_games():
+    lost, lines = [], []
+    first, same, restarted = FakeDevice(), FakeDevice(locked=1), FakeDevice(state=(0,))
+    unit = make_unit(first, same, restarted)
+    unit.log, unit.lost = lines.append, lost.append
+    unit.launch(12, 0)
+    unit.launch(13, 1)
+    unit.stop(0)
+    lines.clear()
+    unit.watch()
+    assert not lost and not lines and unit.status == "connected"
+    first.unplugged = True                  # only the USB cable: the unit is still unlocked, so the games go on
+    unit.watch()
+    assert not lost and lines == ["GC   connected, 39 banks"]
+    same.unplugged = True
+    unit.watch()
+    assert lost == [1] and "still starting" in unit.status
+    restarted.states = [1]
+    unit.watch()
+    assert lost == [1] and unit.status == "connected" and lines[-1] == "GC   connected"
+
+
 @pytest.mark.parametrize("replies, text", [({0x04: 4}, "empty"), ({0x04: 1}, "no GameCube"), ({0x13: 1}, "unlock key"),
                                            ({0x04: 99}, "unknown status 99")])
 def test_unit_errors(replies, text):
@@ -335,8 +367,10 @@ def test_unit_still_starting():             # 0x05 would only be answered once t
     unit = make_unit(d)
     unit.stop(0)
     assert (0x05, 0, 0) not in d.sent and "still starting" in unit.status
-    with pytest.raises(HardwareError, match="still starting"):
-        unit.launch(12, 0)
+    for reply in (5, 1, 2):                 # not ready, no GameCube, no such bank: all because it is starting
+        d.replies[0x04] = reply
+        with pytest.raises(HardwareError, match="still starting"):
+            unit.launch(12, 0)
 
 
 @pytest.mark.parametrize("state, text", [(4, "main board"), (5, "doesn't react"), (6, "password feature"), (7, "cable"),
