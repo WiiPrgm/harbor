@@ -20,19 +20,23 @@ import time
 from .hardware import HardwareError
 
 KEYS = ("up", "down", "left", "right", "a", "b", "menu")
-LOST = "lost"                               # comes in like a key: the GameCube unit was restarted, so the game is gone
+# These come in like keys:
+LOST = "lost"                               # the GameCube unit was restarted, so the game is gone
+GAMES_CHANGED = "games changed"             # other games are in the menu now
 PER_PAGE = 6
 ANSWER_SECONDS = 300                        # how long "time is up" waits for an answer before the game is stopped
 
 
 class Screen(threading.Thread):
-    def __init__(self, number, config, games, gamecube, keyserver, boot_seconds, play_minutes, log, changed):
+    def __init__(self, number, config, catalog, gamecube, keyserver, boot_seconds, play_minutes, log, changed):
         super().__init__(daemon=True, name="screen %d" % number)
-        self.number, self.config, self.games = number, config, games
+        self.number, self.config, self.catalog = number, config, catalog
         self.gamecube, self.keyserver, self.boot_seconds = gamecube, keyserver, boot_seconds
         self.changed = changed              # called after every change
         self._log = log
-        self.state, self.selected, self.left = "browse", 0, 0
+        self.state, self.left = "browse", 0
+        self.game, self.selected = None, 0          # the highlighted or running one / where it is in the menu
+        self._select(0)
         self.play_seconds = play_minutes * 60       # 0 = no limit
         self.time_left, self.clock = 0, None        # seconds of play time left when the clock last stopped / started when
         self.paused = False
@@ -56,18 +60,25 @@ class Screen(threading.Thread):
 
     def snapshot(self):
         return {"number": self.number, "name": self.config.name, "state": self.state, "selected": self.selected,
-                "left": self.left, "boot": self.boot_seconds, "minutes": self.minutes_left()}
+                "game": self.game and self.game.bank, "left": self.left, "boot": self.boot_seconds, "minutes": self.minutes_left()}
 
     # ---- helpers
     @property
-    def game(self):
-        return self.games[self.selected]
+    def games(self):
+        return self.catalog.shown
+
+    def _select(self, position):
+        games = self.games
+        self.selected = max(0, min(position, len(games) - 1))
+        self.game = games[self.selected] if games else None
 
     def log(self, text):
         self._log("[%s] %s" % (self.config.name, text))
 
     def _show(self, state):
         self.state = state
+        if state in ("browse", "info"):
+            self._find_again()
         self.changed()
 
     def _tune(self, what, channel):
@@ -192,22 +203,32 @@ class Screen(threading.Thread):
 
     # ---- keys
     def key(self, key):
-        if key != LOST:
+        if key == GAMES_CHANGED:
+            self._show(self.state)
+        elif key != LOST:
             getattr(self, "_key_" + self.state)(key)
         elif self.state in ("loading", "playing", "quit", "timeup"):
             self._failed("the GameCube unit was restarted, %s is gone" % self.game.title)
 
+    def _find_again(self):
+        """The list may have changed while the guest did something else. If the game is gone, take the one in its place."""
+        for i, g in enumerate(self.games):
+            if self.game and g.bank == self.game.bank:
+                return self._select(i)
+        self._select(self.selected)
+        self.state = "browse"
+
     def _key_browse(self, key):
-        last, page = len(self.games) - 1, self.selected // PER_PAGE
+        page = self.selected // PER_PAGE
         if key == "up":
-            self.selected = max(0, self.selected - 1)
+            self._select(self.selected - 1)
         elif key == "down":
-            self.selected = min(last, self.selected + 1)
+            self._select(self.selected + 1)
         elif key == "left":
-            self.selected = max(0, (page - 1) * PER_PAGE)
+            self._select((page - 1) * PER_PAGE)
         elif key == "right":
-            self.selected = min(last, (page + 1) * PER_PAGE)
-        elif key == "a":
+            self._select((page + 1) * PER_PAGE)
+        elif key == "a" and self.game:
             self.state = "info"
         elif key == "menu":                 # the guest was watching TV and wants the menu back
             self._try(self._tune_menu)
@@ -222,7 +243,7 @@ class Screen(threading.Thread):
             self._try(self._tune_menu)
             self._show("browse")
         elif key in ("left", "right"):      # "More": the previous or next game
-            self.selected = min(len(self.games) - 1, max(0, self.selected + (1 if key == "right" else -1)))
+            self._select(self.selected + (1 if key == "right" else -1))
             self.changed()
 
     def _key_loading(self, key):

@@ -4,6 +4,7 @@ GET  /1, /2 ...      the menu of a screen, for the monitors
 GET  /               the control page
 GET  /events         server-sent events: the whole state after every change
 POST /api/key        {"screen": 1, "key": "up"}  or  {"terminal": 1, "key": "up"}
+POST /api/check      {}: compare the menu with the drive again
 """
 import json
 import mimetypes
@@ -13,11 +14,11 @@ import time
 import uuid
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-from .config import RATINGS, ROOT
-from .screen import KEYS, LOST
+from .catalog import COVERS, Catalog
+from .config import ROOT
+from .screen import GAMES_CHANGED, KEYS, LOST
 
-WEB, COVERS = ROOT / "harbor" / "web", ROOT / "covers"
-COVER_TYPES = (".jpg", ".jpeg", ".png", ".webp")
+WEB = ROOT / "harbor" / "web"
 PING_SECONDS = 15
 mimetypes.add_type("font/woff2", ".woff2")          # not in every system's list
 
@@ -26,7 +27,9 @@ class Hub:
     """The state the pages show. changed() wakes every connected page."""
 
     def __init__(self, config, games):
-        self.config, self.games = config, games
+        self.config = config
+        self.catalog = Catalog(games, config.menu["hide_empty"], log=self.log)
+        self.catalog.changed = self.games_changed
         self.screens, self.gamecube, self.keyserver = [], None, None     # filled in by app.py
         self.lines = []
         self.run = uuid.uuid4().hex         # a new one per start, so pages know when to reload
@@ -47,7 +50,17 @@ class Hub:
 
     def snapshot(self):
         return {"run": self.run, "screens": [s.snapshot() for s in self.screens], "log": self.lines[-60:],
-                "gamecube": self.gamecube.status, "keyserver": self.keyserver.status}
+                "gamecube": self.gamecube.status, "keyserver": self.keyserver.status, "games": self.catalog.snapshot()}
+
+    def games_changed(self):
+        for s in self.screens:
+            s.press(GAMES_CHANGED)
+        self.changed()
+
+    def watch_files(self):
+        while True:
+            time.sleep(2)
+            self.catalog.reload()
 
     def lost(self, slot):
         """The game on a GameCube is gone."""
@@ -67,15 +80,10 @@ class Hub:
         return "there is no such screen or terminal"
 
     def menu(self):
-        covers = {}
-        for f in COVERS.iterdir() if COVERS.is_dir() else ():
-            if f.stem.isdigit() and f.suffix.lower() in COVER_TYPES:
-                covers[int(f.stem)] = "/covers/" + f.name
         m = self.config.menu
         return {"play_time": m["play_time"].replace("{minutes}", str(m["play_minutes"])), "play_minutes": m["play_minutes"],
                 "price": m["price"], "stretch": m["stretch"],
-                "games": [{"title": g.title, "rating": g.rating, "rating_text": RATINGS[g.rating], "text": g.text,
-                           "cover": covers.get(g.bank)} for g in self.games]}
+                **self.catalog.describe([s.game for s in self.screens if s.game])}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -119,11 +127,14 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path != "/api/key":
+        if self.path not in ("/api/key", "/api/check"):
             return self._json(404, {"error": "not found"})
         # A web page elsewhere can't send this content type without permission, so it can't press keys here
         if self.headers.get_content_type() != "application/json":
             return self._json(415, {"error": "send application/json"})
+        if self.path == "/api/check":
+            self.hub.gamecube.check_drive()
+            return self._json(200, {"ok": True})
         try:
             message = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)))
         except ValueError:

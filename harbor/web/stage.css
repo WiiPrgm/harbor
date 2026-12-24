@@ -19,8 +19,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
 .rule{left:54px;top:116px;width:1172px;height:3px;background:linear-gradient(90deg,rgba(255,255,255,.9),rgba(255,255,255,.15))}
 
 /* browse (silver) */
-#browse{background:radial-gradient(130% 120% at 50% 22%,#d2d6da 0%,#aab0b6 48%,#6f767d 100%)}
-#browse .head{text-shadow:0 3px 10px rgba(0,0,0,.5)}
+#browse,#nogames{background:radial-gradient(130% 120% at 50% 22%,#d2d6da 0%,#aab0b6 48%,#6f767d 100%)}
+#browse .head,#nogames .head{text-shadow:0 3px 10px rgba(0,0,0,.5)}
 .coverWrap{left:70px;top:150px;width:360px;height:470px;border-radius:22px;padding:14px;
   background:linear-gradient(180deg,var(--gold),var(--gold2));box-shadow:0 10px 24px rgba(0,0,0,.35)}
 .cover{width:100%;height:100%;border-radius:12px;position:relative;overflow:hidden;
@@ -35,6 +35,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000}
 .cover .esrb b{font-size:26px;line-height:1} .cover .esrb span{font-size:7px;letter-spacing:.04em;margin-top:2px;text-align:center;line-height:1.1}
 .cover .esrb.long b{font-size:16px!important}
 .cover.art::before,.cover.art>*{display:none}
+.later{left:54px;right:54px;top:280px;text-align:center;font-weight:700;font-size:36px;color:#1d2023}
 
 .rows{left:470px;top:168px;width:720px;height:392px}
 .prow{position:absolute;left:46px;width:650px;height:52px;background:linear-gradient(#232323,#121212);

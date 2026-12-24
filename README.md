@@ -38,9 +38,14 @@ belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor
   long again, or quit. After five minutes without an answer the game is stopped. 0 = no limit. Nothing is charged: the price is
   only text.
 
-- **Games:** `games.json`. `bank` is the bank number on the unit. The descriptions were written for harbor, and the ratings are
+- **Games:** `games.json`, in the order of the menu. `bank` is the bank number on the unit. The descriptions were written for harbor, and the ratings are
   from memory: check them before guests see them.
 - **Box art:** put pictures in `covers/`, named after the bank: `12.jpg`.
+- Changes to `games.json` and `covers/` show up on the TVs within seconds. Nobody's game is interrupted.
+- **Games that aren't on the drive:** harbor reads the titles of the banks when it connects to the GameCube unit. A game whose bank is empty
+  is hidden (`hide_empty`). A bank that seems to hold another game is only listed on the control page. If it is right after all,
+  copy the drive's title into the game's entry as `"drive_title"`. After you have changed the drive, press "Check the drive
+  again".
 - **USB on Linux:** `sudo cp 99-harbor.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger`, then
   replug the unit.
 - **USB on Windows:** nothing to install. When harbor finds the GameCube unit without a driver, it gives it WinUSB, which is part
@@ -97,7 +102,7 @@ Keys: `up down left right a b menu`. `"screen": 1` works instead of `"terminal"`
 | MENU in the menu, or while watching TV | | tune to the menu |
 
 ## Files
-`screen.py` what each key does · `server.py` web server · `kiosk.py` monitors and browsers · `msa500.py` GameCube unit ·
+`screen.py` what each key does · `catalog.py` the games in the menu and on the drive · `server.py` web server · `kiosk.py` monitors and browsers · `msa500.py` GameCube unit ·
 `winusb.py` its driver on Windows · `eicp.py` key server · `hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
 
 Fonts: Antonio, Source Sans 3 and Source Code Pro, SIL Open Font License (`harbor/web/fonts/`).

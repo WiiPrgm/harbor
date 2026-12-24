@@ -23,6 +23,10 @@ iframe:focus{outline:3px solid #5b55a8}
 .face .A{position:absolute;left:52px;top:44px;width:64px;height:64px;border-radius:50%;background:var(--gcA);font-size:24px}
 .face .B{position:absolute;left:14px;top:96px;width:44px;height:44px;border-radius:50%;background:var(--gcB);font-size:16px}
 .face .S{position:absolute;left:44px;top:2px;width:80px;height:34px;border-radius:17px;background:#3a3d48;font-size:13px;letter-spacing:.08em}
+.card+.card{margin-top:18px} .screens .card{margin-top:0}
+.card p{margin:0 0 10px} .card ul{margin:0 0 12px;padding-left:20px}
+.plain{font:600 15px var(--f-ui);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
+.plain:hover{background:var(--bg)} .plain:focus-visible{outline:3px solid #5b55a8;outline-offset:2px}
 .keys{color:var(--muted);margin:12px 0}
 kbd{font-family:var(--f-mono);font-size:13px;background:var(--card);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px}
 #log{font:13px/1.5 var(--f-mono);margin:0;height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

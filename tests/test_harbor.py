@@ -14,11 +14,12 @@ from keyserver_sim import KeyServerSim, Room
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from harbor import app, eicp, kiosk, winusb                                       # noqa: E402
+from harbor.catalog import Catalog, same_game                        # noqa: E402
 from harbor.config import Config, ConfigError, load_games           # noqa: E402
 from harbor.hardware import HardwareError                           # noqa: E402
 from harbor.msa500 import Msa500                                    # noqa: E402
 from harbor import screen as screen_module                         # noqa: E402
-from harbor.screen import LOST, Screen                                  # noqa: E402
+from harbor.screen import GAMES_CHANGED, LOST, Screen             # noqa: E402
 from harbor.server import make_server                               # noqa: E402
 
 EXAMPLE = (ROOT / "harbor.example.toml").read_text("utf-8")
@@ -61,7 +62,7 @@ def hw():
 @pytest.fixture
 def screen(tmp_path, hw):
     config = make_config(tmp_path)
-    return Screen(1, config.screens[0], load_games(), hw, hw, 3, 0, lambda text: None, lambda: None)
+    return Screen(1, config.screens[0], Catalog(load_games()), hw, hw, 3, 0, lambda text: None, lambda: None)
 
 
 def press(screen, *keys):
@@ -174,7 +175,7 @@ class Clock:
 def timed(tmp_path, hw, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(screen_module, "time", clock)
-    s = Screen(1, make_config(tmp_path).screens[0], load_games(), hw, hw, 3, 5, lambda text: None, lambda: None)
+    s = Screen(1, make_config(tmp_path).screens[0], Catalog(load_games()), hw, hw, 3, 5, lambda text: None, lambda: None)
     press(s, "a", "a")
     clock.run(s, 3)
     assert s.state == "playing" and s.minutes_left() == 5
@@ -252,7 +253,7 @@ def test_everything_broken_still_works_as_a_menu(screen, hw):
 
 
 def test_channel_0_is_not_sent(tmp_path, hw):
-    s = Screen(2, make_config(tmp_path).screens[1], load_games(), hw, hw, 1, 0, lambda text: None, lambda: None)
+    s = Screen(2, make_config(tmp_path).screens[1], Catalog(load_games()), hw, hw, 1, 0, lambda text: None, lambda: None)
     press(s, "a", "a")
     s.tick()
     press(s, "menu", "a")
@@ -263,14 +264,17 @@ def test_channel_0_is_not_sent(tmp_path, hw):
 class FakeDevice:
     """state: the replies to 0x02 after unlocking, one after the other; the last one stays."""
     def __init__(self, replies=None, state=(1,), locked=2):
-        self.sent, self.unplugged = [], False
+        self.sent, self.unplugged, self.titles, self.titles_read = [], False, {}, 0
         self.replies = {0x13: 0, 0x11: 39, 0x04: 0, 0x05: 0, 0x12: 7, **(replies or {})}
         self.states, self.state = list(state), locked
 
     def ctrl_transfer(self, kind, request, value, index, length, timeout):
-        assert (kind, length) == (0xC0, 1)
+        assert (kind, length) == (0xC0, 32 if request == 0x0C else 1)
         if self.unplugged:
             raise OSError("No such device")
+        if request == 0x0C:
+            self.titles_read += 1
+            return self.titles.get(value, "Game %d" % value).encode("latin-1").ljust(32, b"\0")[:32]
         self.sent.append((request, value, index))
         if request != 0x02:
             return bytes([self.replies[request]])
@@ -709,3 +713,134 @@ def test_games():
 def test_monitors():
     text = "Monitors: 2\n 0: +HDMI-2 1920/510x1080/290+1920+0  HDMI-2\n 1: +*HDMI-1 1920/510x1080/290+0+0  HDMI-1\n"
     assert kiosk.parse_xrandr(text) == [(0, 0, 1920, 1080), (1920, 0, 1920, 1080)]
+
+
+# ---------------------------------------------------------------- the menu and the drive
+@pytest.mark.parametrize("ours, theirs", [
+    ("Legend of Zelda: Wind Waker", "The Legend of Zelda The Wind Wa"), ("Zelda: Twilight Princess", "LEGEND_OF_ZELDA_TWILIGHT_PRINCE"),
+    ("Star Wars: Rogue Squadron II", "Star Wars Rogue Squadron 2"), ("Star Wars: Rogue Squadron 3", "Star Wars Rogue Squadron III"),
+    ("Mario Kart: Double Dash!!", "Mario Kart Double Dash"), ("Wario Ware Inc. Mega Party Games", "WarioWare, Inc.: Mega Party Game"[:31]),
+    ("TMNT", "Teenage Mutant Ninja Turtles"), ("Pokemon XD: Gale of Darkness", "Pok\xe9mon XD Gale of Darkness"), ("Chibi Robo", "Chibi-Robo!"),
+    ("Legend of Zelda: Collector's Ed.", "Zelda Collectors Edition"), ("1080: Avalanche", "1080 AVALANCHE"), ("Geist", "GEIST"),
+    ("Legend of Zelda: Collector's Ed.", "Legend of Zelda: Collector's E"),
+    ("Paper Mario: The 1000-Year Door", "Paper Mario 1000 Year Door"), ("Kirby Air Ride", "Kirby's Air Ride"),
+    ("The Urbz: Sims in the City", "Urbz, The"), ("WarioWare", "Wario Ware")])
+def test_same_game(ours, theirs):
+    assert same_game(ours, theirs)
+
+
+def test_no_two_games_of_the_menu_are_mixed_up():
+    games = load_games()
+    assert [(a.title, b.title) for a in games for b in games if a.bank != b.bank and same_game(a.title, b.title)] == []
+
+
+@pytest.fixture
+def catalog(tmp_path):
+    (tmp_path / "covers").mkdir()
+    (tmp_path / "games.json").write_text(json.dumps([
+        {"bank": n, "title": t, "rating": "E", "text": ""} for n, t in ((2, "Animal Crossing"), (3, "Geist"), (4, "Mario Golf"))]))
+    path = tmp_path / "games.json"
+    c = Catalog(load_games(path), path=path, covers=tmp_path / "covers", log=lambda text: None)
+    c.path = path
+    return c
+
+
+def banks(catalog):
+    return [g.bank for g in catalog.shown]
+
+
+def test_empty_banks_are_hidden_and_wrong_ones_reported(catalog):
+    assert banks(catalog) == [2, 3, 4] and catalog.snapshot()["checked"] is None
+    catalog.set_drive({0: "Card Program", 1: None, 2: "ANIMAL CROSSING", 3: None, 4: "Mario Party 5", 5: "Ikaruga"})
+    assert banks(catalog) == [2, 4]
+    assert [n.split(":")[0] for n in catalog.notes] == ["bank 3, Geist", "bank 4, Mario Golf", "bank 5"]
+    assert "hidden" in catalog.notes[0] and '"drive_title": "Mario Party 5"' in catalog.notes[1] and "Ikaruga" in catalog.notes[2]
+    catalog.set_drive({2: "Animal Crossing", 3: "Geist"})
+    assert banks(catalog) == [2, 3] and "no such bank" in catalog.notes[0]
+    catalog.hide_empty = False
+    catalog.set_drive({n: None for n in range(5)})
+    assert banks(catalog) == [2, 3, 4] and len(catalog.notes) == 3 and "hidden" not in catalog.notes[0]
+
+
+def test_the_menu_is_edited_while_harbor_runs(catalog, tmp_path):
+    calls = []
+    catalog.changed = lambda: calls.append(1)
+    catalog.reload()
+    assert not calls
+    catalog.set_drive({2: "Animal Crossing", 3: "Geist", 4: "Mario Party 5"})
+    entry = {"bank": 4, "title": "Mario Golf", "rating": "E", "text": "", "drive_title": "Mario Party 5"}
+    catalog.path.write_text(json.dumps([entry]))
+    catalog.reload()
+    assert banks(catalog) == [4] and len(calls) == 2 and all("not in the menu" in n for n in catalog.notes)
+    catalog.path.write_text("[oops")
+    catalog.reload()
+    assert banks(catalog) == [4]
+    (tmp_path / "covers" / "4.jpg").write_bytes(b"x")
+    catalog.path.write_text(json.dumps([entry, {**entry, "bank": 3, "title": "Geist", "drive_title": ""}]))
+    catalog.reload()
+    page = catalog.describe()
+    assert page["shown"] == [4, 3] and page["games"][4]["cover"].startswith("/covers/4.jpg?") and page["games"][3]["cover"] is None
+
+
+@pytest.mark.parametrize("change, text", [
+    ({"bank": "4"}, "has to be a number"), ({"bank": 300}, "0 to 254"), ({"bank": 2}, "no two games"), ({"rating": "X"}, "rating"),
+    ({"title": 1}, "has to be a text"), ({"colour": "red"}, "colour")])
+def test_mistakes_in_the_game_list(tmp_path, change, text):
+    game = {"bank": 2, "title": "One", "rating": "E", "text": ""}
+    (tmp_path / "g.json").write_text(json.dumps([game, {**game, "bank": 4, **change}]))
+    with pytest.raises(ConfigError, match=text):
+        load_games(tmp_path / "g.json")
+
+
+def test_a_screen_follows_the_list(catalog, tmp_path, hw):
+    s = Screen(1, make_config(tmp_path).screens[0], catalog, hw, hw, 3, 0, lambda text: None, lambda: None)
+    full = {2: "Animal Crossing", 3: "Geist", 4: "Mario Golf"}
+    press(s, "down", "a")
+    catalog.set_drive({**full, 2: None})
+    press(s, GAMES_CHANGED)
+    assert (s.state, s.game.title, s.selected) == ("info", "Geist", 0)
+    catalog.set_drive({**full, 3: None})                    # the game on the order screen is gone
+    press(s, GAMES_CHANGED)
+    assert (s.state, s.game.title, s.selected) == ("browse", "Animal Crossing", 0)
+    press(s, "down", "a", "a")
+    catalog.set_drive({**full, 4: None})                    # and here the one that is running
+    press(s, GAMES_CHANGED)
+    s.tick(), s.tick(), s.tick()
+    assert (s.state, s.game.title) == ("playing", "Mario Golf") and s.snapshot()["game"] == 4
+    press(s, "menu", "a")
+    assert (s.state, s.game.title) == ("browse", "Geist")
+    catalog.set_drive({2: None, 3: None, 4: None})
+    press(s, GAMES_CHANGED, "a", "down", "right", "menu")
+    assert s.state == "browse" and s.game is None and s.snapshot()["game"] is None
+    catalog.set_drive(full)
+    press(s, GAMES_CHANGED, "a")
+    assert s.state == "info" and s.game.title == "Animal Crossing"
+
+
+def test_the_drive_is_read_when_it_can_have_changed():
+    d, again, seen = FakeDevice({0x11: 4}), FakeDevice({0x11: 4}, locked=1), []
+    d.titles = {1: ""}
+    unit = make_unit(d, again)
+    unit.drive = seen.append
+    for _ in range(3):
+        unit.watch()
+    assert seen == [{0: "Game 0", 1: None, 2: "Game 2", 3: "Game 3"}] and d.titles_read == 4
+    unit.check_drive()
+    unit.watch()
+    assert len(seen) == 2
+    d.replies[0x04] = 4
+    with pytest.raises(HardwareError, match="empty"):
+        unit.launch(1, 0)
+    unit.watch()
+    assert len(seen) == 3
+    d.unplugged = True
+    unit.watch()
+    assert len(seen) == 4 and again.titles_read == 4
+
+
+def test_titles_of_a_unit_that_is_not_ready_are_ignored():
+    d, seen = FakeDevice({0x11: 3}, state=(1, 1, 0)), []     # it restarts while the titles are read
+    unit = make_unit(d)
+    unit.drive = seen.append
+    unit.watch()
+    assert not seen and unit.unread

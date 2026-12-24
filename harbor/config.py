@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+GAMES = ROOT / "games.json"
 RATINGS = {"E": "EVERYONE", "E10+": "EVERYONE 10+", "T": "TEEN", "M": "MATURE 17+"}
 
 
@@ -36,6 +37,7 @@ class Game:
     title: str
     rating: str
     text: str
+    drive_title: str = ""       # the bank's title on the drive, if it is right although it looks like another game
 
 
 def _section(data, name, kinds, defaults=()):
@@ -62,8 +64,8 @@ class Config:
         self.server = _section(data, "server", {"listen": str, "port": int})
         self.keyserver = _section(data, "keyserver", {"driver": str, "host": str, "port": int})
         self.gamecube = _section(data, "gamecube", {"driver": str, "unlock_key": list, "boot_seconds": int})
-        self.menu = _section(data, "menu", {"play_time": str, "play_minutes": int, "price": str, "stretch": bool},
-                             {"play_minutes": 60})
+        self.menu = _section(data, "menu", {"play_time": str, "play_minutes": int, "price": str, "stretch": bool,
+                                            "hide_empty": bool}, {"play_minutes": 60, "hide_empty": True})
         minutes = self.menu["play_minutes"]
         if not 0 <= minutes <= 1440:
             raise ConfigError("harbor.toml: play_minutes has to be 0 to 1440")
@@ -99,14 +101,22 @@ def load():
     return Config(path)
 
 
-def load_games(path=ROOT / "games.json"):
+def load_games(path=GAMES):
     try:
         games = [Game(**g) for g in json.loads(Path(path).read_text("utf-8"))]
     except (OSError, ValueError, TypeError) as e:
         raise ConfigError("%s: %s" % (path, e))
     if not games:
         raise ConfigError("%s has no games" % path)
+    banks = set()
     for g in games:
+        for name, kind in Game.__annotations__.items():
+            if type(getattr(g, name)) is not kind:
+                raise ConfigError("%s: %s of %r has to be a %s" % (path, name, g.title, "number" if kind is int else "text"))
+        if not 0 <= g.bank <= 254 or g.bank in banks:
+            raise ConfigError("%s: %s has bank %d. It has to be 0 to 254, and no two games can have the same" % (
+                path, g.title, g.bank))
+        banks.add(g.bank)
         if g.rating not in RATINGS:
             raise ConfigError("%s: %s has the rating %r, it has to be one of %s" % (
                 path, g.title, g.rating, ", ".join(RATINGS)))

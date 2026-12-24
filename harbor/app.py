@@ -37,7 +37,7 @@ def build(config, games, demo=False):
     """The hub with its screens and drivers, nothing started yet."""
     hub = Hub(config, games)
     hub.gamecube, hub.keyserver = make_gamecube(config, hub.log, demo), make_keyserver(config, hub.log, demo)
-    hub.screens = [Screen(i, s, games, hub.gamecube, hub.keyserver, config.gamecube["boot_seconds"],
+    hub.screens = [Screen(i, s, hub.catalog, hub.gamecube, hub.keyserver, config.gamecube["boot_seconds"],
                           config.menu["play_minutes"], hub.log, hub.changed)
                    for i, s in enumerate(config.screens, 1)]
     return hub
@@ -62,13 +62,14 @@ def main():
         return "harbor: can't listen on %s:%d (%s). Is harbor already running?" % (
             config.server["listen"], config.server["port"], e)
     hub.log("harbor %s, %d games. Control page: http://127.0.0.1:%d/" % (
-        __version__, len(hub.games), config.server["port"]))
+        __version__, len(hub.catalog.games), config.server["port"]))
     if sys.platform == "win32" and not args.demo and config.gamecube["driver"] == "msa500":
         winusb.setup(hub.log)
     hub.keyserver.start(lambda terminal, key: hub.press({"terminal": terminal, "key": key}))
-    hub.gamecube.start(hub.lost)
+    hub.gamecube.start(hub.lost, hub.catalog.set_drive)
     for s in hub.screens:
         s.start()
+    threading.Thread(target=hub.watch_files, daemon=True).start()
     kiosk = Kiosk(config, hub.log)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if not args.no_kiosk:

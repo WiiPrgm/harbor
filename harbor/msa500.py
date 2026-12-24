@@ -52,6 +52,12 @@ def _request(dev, request, value=0, index=0):
     return bytes(dev.ctrl_transfer(IN, request, value, index, 1, TIMEOUT_MS))[0]
 
 
+def _title(dev, bank):
+    """The title of a bank, or None if it is empty. The unit returns the first 32 bytes."""
+    raw = bytes(dev.ctrl_transfer(IN, 0x0C, bank, 0, 32, TIMEOUT_MS)).split(b"\0")[0]
+    return raw.decode("latin-1").strip() or "(no name)" if raw else None
+
+
 class Msa500:
     DRIVE_CHECK_S = 3                       # the unit looks at its drive only after it has been unlocked
     WATCH_S = 5
@@ -62,15 +68,19 @@ class Msa500:
         self.lock = threading.Lock()        # both screens share the unit
         self.status = "not connected yet"
         self.games, self.lost = set(), lambda slot: None    # slots with a game / called when a restart has ended one
+        self.drive, self.unread = lambda banks: None, True  # called with the titles / they have to be read
 
-    def start(self, lost):
-        self.lost = lost
+    def start(self, lost, drive):
+        self.lost, self.drive = lost, drive
         threading.Thread(target=self._watch, daemon=True, name="GameCube unit").start()
 
     def _watch(self):
         while True:
-            time.sleep(self.WATCH_S)
             self.watch()
+            time.sleep(self.WATCH_S)
+
+    def check_drive(self):
+        self.unread = True
 
     def watch(self):
         """Look at the unit without a command from a guest. That also keeps `status` right."""
@@ -82,6 +92,27 @@ class Msa500:
             if status != self.status:
                 self.status = status
                 self.log("GC   " + status)
+        if status == "connected" and self.unread:
+            self._read_drive()
+
+    def _read_drive(self):
+        """Read every bank's title. A guest's command can come in between two of them."""
+        self.unread = False
+        banks, bank, count = {}, 0, 1
+        try:
+            while bank < count:
+                with self.lock:
+                    count = self._send(0x11)
+                    if bank < count:
+                        banks[bank] = self._try_twice(_title, bank)
+                bank += 1
+            with self.lock:                 # without its drive the unit answers as if every bank were empty
+                if self._send(0x02) != READY or not count or self.unread:
+                    raise HardwareError("the unit was restarted")
+        except HardwareError:
+            self.unread = True              # the next look at the unit reports what is wrong
+            return
+        self.drive(banks)
 
     @staticmethod
     def _text(state):
@@ -103,16 +134,19 @@ class Msa500:
             time.sleep(0.1)
         self.status = self._text(state)
         self.log("GC   %s, %d banks" % (self.status, _request(dev, 0x11)) if state == READY else "GC   " + self.status)
-        self.dev = dev
+        self.dev, self.unread = dev, True   # another program may have changed the drive meanwhile
 
     def _send(self, request, value=0, index=0):
         """Send a command and return its status. After a USB error the unit is opened again and the command sent once
         more: launching a bank or stopping a slot twice does no harm. Pausing twice does: it presses START twice."""
-        for attempt in (1, 2) if request not in (0x06, 0x07) else (2,):
+        return self._try_twice(_request, request, value, index, once=request in (0x06, 0x07))
+
+    def _try_twice(self, transfer, *args, once=False):
+        for attempt in (2,) if once else (1, 2):
             try:
                 if self.dev is None:
                     self._connect()
-                return _request(self.dev, request, value, index)
+                return transfer(self.dev, *args)
             except OSError as e:            # usb.core.USBError is one
                 self.dev = None
                 if attempt == 2:
@@ -140,6 +174,8 @@ class Msa500:
                 self.status = str(e)
                 raise HardwareError("%s: %s" % (name, e))
             self.status = "connected"
+        if request == 0x04 and status in (2, 4):
+            self.unread = True              # the menu shows a game that isn't on the drive
         if status and errors is not None:
             raise HardwareError("%s: %s" % (name, errors.get(status, "unknown status %d" % status)))
         self.log("GC   %s: done" % name)

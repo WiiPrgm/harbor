@@ -18,6 +18,7 @@ boot_seconds = 10           # how long "Starting ..." stays up before the TV goe
 play_minutes = 60           # then the game is paused and the guest can play on for as long again, or quit. 0 = no limit.
 play_time = "{minutes} minutes of play time for"    # the line on the order screen. "" leaves the line out.
 price = "$6.95 + tax"
+hide_empty = true           # don't show games whose bank is empty on the GameCube unit's drive
 stretch = false             # true fills a 4:3 TV instead of adding black bars
 
 [kiosk]

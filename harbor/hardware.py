@@ -25,8 +25,12 @@ class LogGameCube:
     def __init__(self, log):
         self.log = log
 
-    def start(self, lost):
-        """lost(slot) is called when a game has ended because the unit was restarted."""
+    def start(self, lost, drive):
+        """lost(slot) is called when a game has ended because the unit was restarted, drive(banks) when the titles on the drive
+        have been read. banks: bank -> title, or None if the bank is empty."""
+
+    def check_drive(self):
+        """Read the titles again."""
 
     def launch(self, bank, slot):
         self.log("GC   StartGame bank %d on GameCube %d (not sent)" % (bank, slot))

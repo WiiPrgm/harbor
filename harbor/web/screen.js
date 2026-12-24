@@ -8,7 +8,7 @@ const LAYERS = {browse: ["browse"], info: ["info"], loading: ["info", "loading"]
 const KEYS = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "a", a: "a", Escape: "b",
               Backspace: "b", b: "b", m: "menu"};
 const $ = id => document.getElementById(id);
-let menu = null, version = null;
+let menu = null, run = null, latest = null;
 
 function element(tag, className, text) {
   const e = document.createElement(tag);
@@ -17,12 +17,12 @@ function element(tag, className, text) {
   return e;
 }
 
-function drawCovers(index) {
-  const game = menu.games[index];
+function drawCovers(bank) {
+  const game = menu.games[bank];
   for (const cover of document.querySelectorAll(".cover")) {
     cover.classList.toggle("art", !!game.cover);
     cover.style.backgroundImage = game.cover ? `url("${game.cover}")` : "";
-    cover.style.backgroundColor = game.cover ? "#000" : `hsl(${HUES[index % HUES.length]} 52% 40%)`;
+    cover.style.backgroundColor = game.cover ? "#000" : `hsl(${HUES[bank % HUES.length]} 52% 40%)`;
     cover.querySelector(".ttl").textContent = game.title;
     cover.querySelector(".esrb").classList.toggle("long", game.rating.length > 1);
     cover.querySelector(".esrb b").textContent = game.rating;
@@ -31,12 +31,15 @@ function drawCovers(index) {
 }
 
 function draw(s) {
-  const index = s.selected, game = menu.games[index];
-  const page = Math.floor(index / PER_PAGE), pages = Math.ceil(menu.games.length / PER_PAGE), start = page * PER_PAGE;
-  for (const scr of document.querySelectorAll(".scr")) scr.hidden = !LAYERS[s.state].includes(scr.id);
-  drawCovers(index);
+  const index = s.selected, game = menu.games[s.game], shown = menu.shown.map(bank => menu.games[bank]);
+  const page = Math.floor(index / PER_PAGE), pages = Math.ceil(shown.length / PER_PAGE), start = page * PER_PAGE;
+  const layers = game ? LAYERS[s.state] : ["nogames"];
+  for (const scr of document.querySelectorAll(".scr")) scr.hidden = !layers.includes(scr.id);
+  $("stage").hidden = false;
+  if (!game) return;
+  drawCovers(s.game);
 
-  $("rows").replaceChildren(...menu.games.slice(start, start + PER_PAGE).map((g, i) => {
+  $("rows").replaceChildren(...shown.slice(start, start + PER_PAGE).map((g, i) => {
     const row = element("div", start + i === index ? "prow sel" : "prow", "");
     row.style.top = i * 64 + "px";
     row.append(element("span", "badge", i + 1), element("span", "t", g.title));
@@ -54,13 +57,12 @@ function draw(s) {
   $("price").textContent = menu.price;
   $("offer").hidden = !menu.play_time && !menu.price;
   $("prevGame").classList.toggle("off", index === 0);
-  $("nextGame").classList.toggle("off", index === menu.games.length - 1);
+  $("nextGame").classList.toggle("off", index === shown.length - 1);
   for (const e of document.querySelectorAll(".game")) e.textContent = game.title;
   $("timeleft").textContent = s.minutes === null ? "" : `, with ${s.minutes} minute${s.minutes === 1 ? "" : "s"} of play time left`;
   $("again").textContent = `Another ${menu.play_minutes} minutes` + (menu.price ? `: ${menu.price}` : "") + ".";
   $("secs").textContent = s.left;
   $("bar").style.width = (s.boot - s.left) / s.boot * 100 + "%";
-  $("stage").hidden = false;
 }
 
 function fit() {
@@ -82,15 +84,25 @@ addEventListener("keydown", e => {
 });
 addEventListener("resize", fit);
 
+async function update(all) {
+  latest = all;
+  if (menu.version !== all.games.version) {
+    menu = await (await fetch("/api/menu")).json();
+    if (latest !== all) return;                                         // a newer state came in while the list was loading
+  }
+  const s = all.screens[NUMBER - 1];
+  if (s.game === null || menu.games[s.game]) draw(s);
+}
+
 async function main() {
   menu = await (await fetch("/api/menu")).json();
   fit();
   await document.fonts.ready;
   new EventSource("/events").onmessage = e => {
     const all = JSON.parse(e.data);
-    if (version !== null && version !== all.run) location.reload();     // harbor was restarted: games may have changed
-    version = all.run;
-    draw(all.screens[NUMBER - 1]);
+    if (run !== null && run !== all.run) location.reload();             // harbor was restarted: this page may be an old one
+    run = all.run;
+    update(all);
   };
 }
 main().catch(() => setTimeout(() => location.reload(), 2000));          // harbor isn't up yet
