@@ -14,7 +14,7 @@ harbor takes the place of LodgeNet's server (Marina):
 
     controller -- RJ11 on the TV -- coax -- key server -- serial -- GameCube unit
                                                 |                        |
-                                             network                    USB
+                                          Ethernet hub                  USB
                                                 +-------- harbor --------+
 
 | Option | |
@@ -49,7 +49,10 @@ belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor
 ## Key server
 The eICP / KSR-300 is at 10.20.1.128, and harbor's machine has to be **10.20.1.1, mask 255.255.248.0**, on a network of its own.
 
-1. Set `driver = "eicp"` under `[keyserver]` and start harbor. The control page should say "connected, firmware ...".
+**Marina has to be off or unplugged from the hub and from the GameCube unit.** It has the same address, 10.20.1.1, and would send
+its own commands to the key server. The key server doesn't need Marina's DHCP: by its firmware it then takes 10.20.1.128 itself.
+
+1. Connect harbor's machine to the hub and to the GameCube unit's USB port. `ping 10.20.1.128` should get an answer. Set `driver = "eicp"` under `[keyserver]` and start harbor. The control page should say "connected, firmware ...".
 2. harbor logs the address of each TV that the key server finds. Put it in `address` of the right screen.
 3. Set the channels, restart harbor, and press MENU on a controller: its TV should change to the menu.
 4. Move around in the menu. If a key does nothing, the log shows its code.
