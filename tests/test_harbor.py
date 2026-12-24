@@ -732,6 +732,12 @@ def test_same_game(ours, theirs):
     assert same_game(ours, theirs)
 
 
+@pytest.mark.parametrize("ours, theirs", [("Metroid Prime 2 Echoes", "Metroid Prime"), ("Mario Golf", "MarioParty6"),
+                                          ("Mario Party 5", "Mario Party 6"), ("TMNT", "Teenage Mutant Ninja Turtles 2")])
+def test_other_games(ours, theirs):
+    assert not same_game(ours, theirs)
+
+
 def test_no_two_games_of_the_menu_are_mixed_up():
     games = load_games()
     assert [(a.title, b.title) for a in games for b in games if a.bank != b.bank and same_game(a.title, b.title)] == []

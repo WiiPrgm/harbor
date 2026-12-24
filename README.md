@@ -106,7 +106,7 @@ Keys: `up down left right a b menu`. `"screen": 1` works instead of `"terminal"`
 | MENU in the menu, or while watching TV | | tune to the menu |
 
 ## Files
-`screen.py` what each key does · `catalog.py` the games in the menu and on the drive · `history.py` what was played · `server.py` web server · `kiosk.py` monitors and browsers · `msa500.py` GameCube unit ·
+`screen.py` what each key does · `catalog.py` the games in the menu and on the drive · `titles.py` whether two titles mean the same game · `history.py` what was played · `server.py` web server · `kiosk.py` monitors and browsers · `msa500.py` GameCube unit ·
 `winusb.py` its driver on Windows · `eicp.py` key server · `hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
 
 Fonts: Antonio, Source Sans 3 and Source Code Pro, SIL Open Font License (`harbor/web/fonts/`).

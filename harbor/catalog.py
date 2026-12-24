@@ -3,44 +3,19 @@
 A game whose bank is empty isn't shown to the guests. A bank that seems to hold another game is only reported on the control
 page: titles are written in many ways, so a wrong guess here would hide a good game.
 """
-import re
 import time
-import unicodedata
 
 from .config import GAMES, RATINGS, ROOT, ConfigError, load_games
+from .titles import SAME, score, words
 
 COVERS = ROOT / "covers"
 COVER_TYPES = (".jpg", ".jpeg", ".png", ".webp")
-SMALL_WORDS = {"the", "of", "and", "a", "in", "for", "legend", "nintendo", "gamecube", "usa"}
-NUMBERS = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8"}
 CARD_BANK = 0                               # LodgeNet's memory card program, not a game
 
 
-def _words(title):
-    text = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode().lower().replace("'", "")
-    words = [NUMBERS.get(w, w) for w in re.findall(r"[a-z0-9]+", text)]
-    return [w for w in words if w not in SMALL_WORDS] or words
-
-
-def _initials(words):
-    return "".join(w[0] for w in words)
-
-
 def same_game(ours, theirs):
-    """Do two titles seem to mean the same game? The unit's titles are cut off after 31 characters."""
-    a, b = _words(ours), _words(theirs)
-    if len(theirs) >= 30 and len(b) > 1 and len(b[-1]) == 1:
-        b.pop()                             # the first letter of a word that was cut off
-    if not a or not b:
-        return True                         # nothing to compare
-    numbers = [{w for w in words if w.isdigit()} for words in (a, b)]
-    if all(numbers) and not numbers[0] & numbers[1]:
-        return False
-    if "".join(a) == "".join(b) or [_initials(b)] == a or [_initials(a)] == b:      # Wario Ware = WarioWare; TMNT
-        return True
-    short, long = sorted((a, b), key=len)
-    found = sum(any(w == v or min(len(w), len(v)) > 1 and (w.startswith(v) or v.startswith(w)) for v in long) for w in short)
-    return found / len(short) >= 0.75
+    """Do two titles seem to mean the same game? If one says nothing, there is no reason to complain."""
+    return score(ours, theirs) >= SAME or not words(ours) or not words(theirs)
 
 
 class Catalog:
