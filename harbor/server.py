@@ -2,6 +2,8 @@
 
 GET  /1, /2 ...      the menu of a screen, for the monitors
 GET  /               the control page
+GET  /api/history    what was played. ?days=7 for the last seven days
+GET  /history.csv    all of it, as a spreadsheet
 GET  /events         server-sent events: the whole state after every change
 POST /api/key        {"screen": 1, "key": "up"}  or  {"terminal": 1, "key": "up"}
 POST /api/check      {}: compare the menu with the drive again
@@ -16,6 +18,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .catalog import COVERS, Catalog
 from .config import ROOT
+from .history import History
 from .screen import GAMES_CHANGED, KEYS, LOST
 
 WEB = ROOT / "harbor" / "web"
@@ -26,15 +29,15 @@ mimetypes.add_type("font/woff2", ".woff2")          # not in every system's list
 class Hub:
     """The state the pages show. changed() wakes every connected page."""
 
-    def __init__(self, config, games):
+    def __init__(self, config, games, history_file):
         self.config = config
+        self.condition = threading.Condition()
+        self.version, self.lines = 0, []
         self.catalog = Catalog(games, config.menu["hide_empty"], log=self.log)
         self.catalog.changed = self.games_changed
+        self.history = History(self.log, history_file)
         self.screens, self.gamecube, self.keyserver = [], None, None     # filled in by app.py
-        self.lines = []
         self.run = uuid.uuid4().hex         # a new one per start, so pages know when to reload
-        self.version = 0
-        self.condition = threading.Condition()
 
     def changed(self):
         with self.condition:
@@ -50,7 +53,8 @@ class Hub:
 
     def snapshot(self):
         return {"run": self.run, "screens": [s.snapshot() for s in self.screens], "log": self.lines[-60:],
-                "gamecube": self.gamecube.status, "keyserver": self.keyserver.status, "games": self.catalog.snapshot()}
+                "gamecube": self.gamecube.status, "keyserver": self.keyserver.status, "games": self.catalog.snapshot(),
+                "history": self.history.version}
 
     def games_changed(self):
         for s in self.screens:
@@ -92,13 +96,15 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
 
-    def _send(self, status, body, kind):
+    def _send(self, status, body, kind, save_as=None):
         if isinstance(body, (dict, list)):
             body = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", kind)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-cache")
+        if save_as:
+            self.send_header("Content-Disposition", 'attachment; filename="%s"' % save_as)
         self.end_headers()
         self.wfile.write(body)
 
@@ -110,7 +116,7 @@ class Handler(BaseHTTPRequestHandler):
         self._send(200, path.read_bytes(), kind + ("; charset=utf-8" if kind.startswith("text/") else ""))
 
     def do_GET(self):
-        path = self.path.split("?")[0]
+        path, _, query = self.path.partition("?")
         if path == "/":
             return self._file(WEB / "control.html")
         if re.fullmatch(r"/\d+", path) and 1 <= int(path[1:]) <= len(self.hub.screens):
@@ -119,6 +125,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._events()
         if path == "/api/menu":
             return self._json(200, self.hub.menu())
+        if path == "/api/history":
+            days = re.fullmatch(r"days=(\d{1,4})", query)
+            return self._json(200, self.hub.history.summary(int(days[1]) if days else 0))
+        if path == "/history.csv":
+            return self._send(200, self.hub.history.spreadsheet(), "text/csv; charset=utf-8",
+                              time.strftime("harbor-history-%Y-%m-%d.csv"))
         for prefix, folder in (("/web/", WEB), ("/covers/", COVERS)):
             if path.startswith(prefix):
                 file = (folder / path[len(prefix):]).resolve()

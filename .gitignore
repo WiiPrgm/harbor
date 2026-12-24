@@ -3,5 +3,6 @@ __pycache__/
 .venv/
 venv/
 harbor.toml
+history.db*
 covers/*
 !covers/README.md

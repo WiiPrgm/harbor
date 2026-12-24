@@ -17,6 +17,18 @@
     <kbd>Enter</kbd> A, <kbd>Esc</kbd> B, <kbd>M</kbd> MENU.</p>
   <section class="card" id="games"><h2>Games</h2>
     <p id="count"></p><ul id="notes"></ul><button class="plain" id="check">Check the drive again</button></section>
+  <section class="card" id="history"><h2>Play history</h2>
+    <div class="bar"><div class="choice" role="group" aria-label="Period">
+        <button data-days="1">Today</button><button data-days="7">7 days</button><button data-days="30">30 days</button>
+        <button data-days="0">All</button></div>
+      <a class="plain" href="/history.csv">Save as spreadsheet</a></div>
+    <p id="totals"></p>
+    <div class="tables">
+      <div><h3>Games</h3><table><thead><tr><th>Game</th><th class="n">Played</th><th class="n">Time</th></tr></thead>
+        <tbody id="played"></tbody></table></div>
+      <div><h3>Latest</h3><table><thead><tr><th>Start</th><th>Screen</th><th>Game</th><th class="n">Time</th><th>How it ended</th></tr></thead>
+        <tbody id="last"></tbody></table></div>
+    </div></section>
   <section class="card"><h2>Log</h2><pre id="log" tabindex="0"></pre></section>
 </div>
 

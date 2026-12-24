@@ -28,10 +28,11 @@ ANSWER_SECONDS = 300                        # how long "time is up" waits for an
 
 
 class Screen(threading.Thread):
-    def __init__(self, number, config, catalog, gamecube, keyserver, boot_seconds, play_minutes, log, changed):
+    def __init__(self, number, config, catalog, gamecube, keyserver, history, boot_seconds, play_minutes, log, changed):
         super().__init__(daemon=True, name="screen %d" % number)
         self.number, self.config, self.catalog = number, config, catalog
         self.gamecube, self.keyserver, self.boot_seconds = gamecube, keyserver, boot_seconds
+        self.history, self.play = history, None     # self.play: the running game's line in the history
         self.changed = changed              # called after every change
         self._log = log
         self.state, self.left = "browse", 0
@@ -39,6 +40,7 @@ class Screen(threading.Thread):
         self._select(0)
         self.play_seconds = play_minutes * 60       # 0 = no limit
         self.time_left, self.clock = 0, None        # seconds of play time left when the clock last stopped / started when
+        self.played, self.orders = 0, 0             # seconds played until then / how often play time was ordered
         self.paused = False
         self.next_tick = None               # when tick() is due
         self.keys = queue.Queue()
@@ -113,13 +115,15 @@ class Screen(threading.Thread):
         return math.ceil(max(0, self.time_left - used) / 60)
 
     def _start_clock(self):
-        if self.play_seconds:
-            self.clock = time.monotonic()
-            self.next_tick = self.clock + (self.time_left % 60 or 60)       # when a minute is over
+        self.clock = time.monotonic()
+        self.next_tick = self.clock + (self.time_left % 60 or 60)           # when a minute is over
 
     def _stop_clock(self):
         if self.clock is not None:
-            self.time_left = max(0, self.time_left - (time.monotonic() - self.clock))
+            used = time.monotonic() - self.clock
+            self.time_left = max(0, self.time_left - used)
+            self.played += used
+            self.history.update(self.play, self.played, self.orders)
         self.clock = self.next_tick = None
 
     def _pause(self):
@@ -141,19 +145,22 @@ class Screen(threading.Thread):
         self._start_clock()
         self._show("playing")
 
-    def _stop_game(self):
+    def _stop_game(self, reason):
         self._stop_clock()
+        if self.play is not None:
+            self.history.update(self.play, self.played, self.orders, reason)
+            self.play = None
         self.paused = False
         self._try(lambda: self.gamecube.stop(self.config.gamecube_slot),
                   lambda: self.keyserver.clear_route(self.config.terminal), self._tune_menu)
 
     def reset(self):
         """harbor can't know what was running before it started, so it begins with the game stopped and the menu on."""
-        self._stop_game()
+        self._stop_game("harbor was started")
 
     # ---- starting a game
     def _start_game(self):
-        self.left, self.time_left = self.boot_seconds, self.play_seconds
+        self.left, self.time_left, self.played, self.orders = self.boot_seconds, self.play_seconds, 0, 1
         self._show("loading")
         self.log("starting %s (bank %d)" % (self.game.title, self.game.bank))
         try:
@@ -164,9 +171,9 @@ class Screen(threading.Thread):
             return
         self.next_tick = time.monotonic() + 1
 
-    def _failed(self, error):
+    def _failed(self, error, reason="an error"):
         self.log("ERROR %s" % error)
-        self._stop_game()
+        self._stop_game(reason)
         self._show("error")
 
     def tick(self):
@@ -180,6 +187,7 @@ class Screen(threading.Thread):
             self.changed()
             return
         self.next_tick = None
+        self.play = self.history.start(self.config.name, self.game)
         try:
             self._play()
         except HardwareError as e:
@@ -188,7 +196,7 @@ class Screen(threading.Thread):
     def _tick_playing(self):
         """A minute of play time has passed."""
         self._stop_clock()
-        if self.time_left >= 1:
+        if self.time_left >= 1 or not self.play_seconds:
             self._start_clock()
             self.changed()
             return
@@ -199,7 +207,7 @@ class Screen(threading.Thread):
 
     def _tick_timeup(self):
         self.log("no answer for %d minutes" % (ANSWER_SECONDS // 60))
-        self._quit()
+        self._quit("no answer when the time was up")
 
     # ---- keys
     def key(self, key):
@@ -208,7 +216,7 @@ class Screen(threading.Thread):
         elif key != LOST:
             getattr(self, "_key_" + self.state)(key)
         elif self.state in ("loading", "playing", "quit", "timeup"):
-            self._failed("the GameCube unit was restarted, %s is gone" % self.game.title)
+            self._failed("the GameCube unit was restarted, %s is gone" % self.game.title, "the GameCube unit was restarted")
 
     def _find_again(self):
         """The list may have changed while the guest did something else. If the game is gone, take the one in its place."""
@@ -249,7 +257,7 @@ class Screen(threading.Thread):
     def _key_loading(self, key):
         if key in ("b", "menu"):
             self.log("cancelled")
-            self._stop_game()
+            self._stop_game("cancelled")
             self._show("info")
 
     def _key_playing(self, key):
@@ -257,9 +265,9 @@ class Screen(threading.Thread):
             self._interrupt()
             self._show("quit")
 
-    def _quit(self):
+    def _quit(self, reason):
         self.log("quitting %s" % self.game.title)
-        self._stop_game()
+        self._stop_game(reason)
         self._show("browse")
 
     def _go_on(self):
@@ -271,7 +279,7 @@ class Screen(threading.Thread):
 
     def _key_quit(self, key):
         if key == "a":
-            self._quit()
+            self._quit("the guest quit")
         elif key in ("b", "menu"):
             self._go_on()
 
@@ -279,9 +287,10 @@ class Screen(threading.Thread):
         if key == "a":
             self.log("another %d minutes of %s" % (self.play_seconds // 60, self.game.title))
             self.time_left = self.play_seconds
+            self.orders += 1
             self._go_on()
         elif key == "b":
-            self._quit()
+            self._quit("the time was up")
 
     def _key_error(self, key):
         if key in ("a", "b", "menu"):

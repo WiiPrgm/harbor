@@ -9,6 +9,7 @@ from . import __version__, winusb
 from .config import ConfigError, load, load_games
 from .eicp import KeyServer
 from .hardware import LogGameCube, LogKeyServer
+from .history import FILE
 from .kiosk import Kiosk
 from .msa500 import Msa500
 from .screen import Screen
@@ -33,12 +34,14 @@ def make_keyserver(config, log, demo):
     raise ConfigError("harbor.toml: driver in [keyserver] has to be \"log\" or \"eicp\"")
 
 
-def build(config, games, demo=False):
-    """The hub with its screens and drivers, nothing started yet."""
-    hub = Hub(config, games)
+def build(config, games, demo=False, history_file=FILE):
+    """The hub with its screens and drivers, nothing started yet. Without a GameCube unit nothing is really played, so the
+    history isn't kept."""
+    real = not demo and config.gamecube["driver"] == "msa500"
+    hub = Hub(config, games, history_file if real else ":memory:")
     hub.gamecube, hub.keyserver = make_gamecube(config, hub.log, demo), make_keyserver(config, hub.log, demo)
-    hub.screens = [Screen(i, s, hub.catalog, hub.gamecube, hub.keyserver, config.gamecube["boot_seconds"],
-                          config.menu["play_minutes"], hub.log, hub.changed)
+    hub.screens = [Screen(i, s, hub.catalog, hub.gamecube, hub.keyserver, hub.history,
+                          config.gamecube["boot_seconds"], config.menu["play_minutes"], hub.log, hub.changed)
                    for i, s in enumerate(config.screens, 1)]
     return hub
 

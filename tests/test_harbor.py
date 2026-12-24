@@ -17,6 +17,7 @@ from harbor import app, eicp, kiosk, winusb                                     
 from harbor.catalog import Catalog, same_game                        # noqa: E402
 from harbor.config import Config, ConfigError, load_games           # noqa: E402
 from harbor.hardware import HardwareError                           # noqa: E402
+from harbor.history import History                                 # noqa: E402
 from harbor.msa500 import Msa500                                    # noqa: E402
 from harbor import screen as screen_module                         # noqa: E402
 from harbor.screen import GAMES_CHANGED, LOST, Screen             # noqa: E402
@@ -62,7 +63,7 @@ def hw():
 @pytest.fixture
 def screen(tmp_path, hw):
     config = make_config(tmp_path)
-    return Screen(1, config.screens[0], Catalog(load_games()), hw, hw, 3, 0, lambda text: None, lambda: None)
+    return Screen(1, config.screens[0], Catalog(load_games()), hw, hw, History(print, ":memory:"), 3, 0, lambda text: None, lambda: None)
 
 
 def press(screen, *keys):
@@ -175,7 +176,7 @@ class Clock:
 def timed(tmp_path, hw, monkeypatch):
     clock = Clock()
     monkeypatch.setattr(screen_module, "time", clock)
-    s = Screen(1, make_config(tmp_path).screens[0], Catalog(load_games()), hw, hw, 3, 5, lambda text: None, lambda: None)
+    s = Screen(1, make_config(tmp_path).screens[0], Catalog(load_games()), hw, hw, History(print, ":memory:"), 3, 5, lambda text: None, lambda: None)
     press(s, "a", "a")
     clock.run(s, 3)
     assert s.state == "playing" and s.minutes_left() == 5
@@ -235,7 +236,8 @@ def test_the_next_game_gets_the_full_time(timed):
 def test_no_limit(screen):
     press(screen, "a", "a")
     screen.tick(), screen.tick(), screen.tick()
-    assert screen.state == "playing" and screen.next_tick is None and screen.minutes_left() is None
+    screen.tick()                           # a minute
+    assert screen.state == "playing" and screen.next_tick and screen.minutes_left() is None
 
 
 def test_play_time_text(tmp_path):
@@ -253,7 +255,7 @@ def test_everything_broken_still_works_as_a_menu(screen, hw):
 
 
 def test_channel_0_is_not_sent(tmp_path, hw):
-    s = Screen(2, make_config(tmp_path).screens[1], Catalog(load_games()), hw, hw, 1, 0, lambda text: None, lambda: None)
+    s = Screen(2, make_config(tmp_path).screens[1], Catalog(load_games()), hw, hw, History(print, ":memory:"), 1, 0, lambda text: None, lambda: None)
     press(s, "a", "a")
     s.tick()
     press(s, "menu", "a")
@@ -793,7 +795,7 @@ def test_mistakes_in_the_game_list(tmp_path, change, text):
 
 
 def test_a_screen_follows_the_list(catalog, tmp_path, hw):
-    s = Screen(1, make_config(tmp_path).screens[0], catalog, hw, hw, 3, 0, lambda text: None, lambda: None)
+    s = Screen(1, make_config(tmp_path).screens[0], catalog, hw, hw, History(print, ":memory:"), 3, 0, lambda text: None, lambda: None)
     full = {2: "Animal Crossing", 3: "Geist", 4: "Mario Golf"}
     press(s, "down", "a")
     catalog.set_drive({**full, 2: None})
@@ -844,3 +846,84 @@ def test_titles_of_a_unit_that_is_not_ready_are_ignored():
     unit.drive = seen.append
     unit.watch()
     assert not seen and unit.unread
+
+
+# ---------------------------------------------------------------- play history
+def played(history, days=0):
+    return [(p["title"], p["seconds"], p["reason"]) for p in history.summary(days)["last"]]
+
+
+def test_history_of_a_game(timed):
+    s, clock = timed
+    assert played(s.history) == [("Animal Crossing", 0, "running")]
+    clock.run(s, 121)
+    assert played(s.history) == [("Animal Crossing", 120, "running")]       # written every minute
+    press(s, "menu")
+    clock.run(s, 1000)                      # the pause doesn't count
+    press(s, "b")
+    clock.run(s, 180)
+    assert s.state == "timeup"
+    press(s, "a")
+    clock.run(s, 30)
+    press(s, "menu", "a")
+    assert played(s.history) == [("Animal Crossing", 330, "the guest quit")]
+    assert s.history.summary()["orders"] == 2
+
+
+@pytest.mark.parametrize("keys, reason", [
+    (["menu", "a"], "the guest quit"), ([LOST], "the GameCube unit was restarted"), ([301, "b"], "the time was up"),
+    ([301, 300], "no answer when the time was up")])
+def test_how_a_game_ended(timed, keys, reason):
+    s, clock = timed
+    for k in keys:
+        press(s, k) if isinstance(k, str) else clock.run(s, k)
+    assert [r for _, _, r in played(s.history)] == [reason] and s.play is None
+
+
+def test_a_game_that_never_ran_is_not_in_the_history(screen, hw):
+    press(screen, "a", "a", "b")
+    hw.broken = {"launch"}
+    press(screen, "a")
+    assert screen.state == "error" and played(screen.history) == []
+
+
+def test_history_file(tmp_path):
+    path, lines, games = tmp_path / "history.db", [], load_games()
+    h = History(lines.append, path)
+    now = time.time()
+    for days_ago, game, seconds in ((40, 0, 600), (3, 1, 3600), (0, 1, 1800), (0, 2, 60)):
+        row = h.start("Screen 1", games[game])
+        h.update(row, seconds, 1, "the guest quit")
+        h.db.execute("UPDATE plays SET started = ? WHERE id = ?", (int(now - days_ago * 86400), row))
+    h.start("Zimmer; \"2\"", games[3])
+    h = History(lines.append, path)         # harbor was killed and started again
+    assert played(h)[0] == (games[3].title, 0, "harbor was stopped")
+    assert [h.summary(d)["plays"] for d in (1, 7, 30, 0)] == [3, 4, 4, 5]
+    assert h.summary()["games"][0] == {"name": games[1].title, "plays": 2, "seconds": 5400}
+    text = h.spreadsheet().decode("utf-8-sig").splitlines()
+    assert len(text) == 6 and text[0].startswith("Start,End,Screen") and ",60.0,1,the guest quit" in text[2]
+    assert not lines
+
+
+def test_a_broken_disk_does_not_stop_a_game(tmp_path):
+    (tmp_path / "history.db").write_bytes(b"this is not a database, it is only text" * 50)
+    lines = []
+    h = History(lines.append, tmp_path / "history.db")
+    assert "isn't kept" in lines[0]
+    h.db.execute("DROP TABLE plays")
+    for _ in range(3):
+        h.update(h.start("Screen 1", load_games()[0]), 60, 1)
+    assert len(lines) == 2
+
+
+def test_history_pages(tmp_path):
+    hub = app.build(make_config(tmp_path, ("port = 8080", "port = 0")), load_games(), demo=True)
+    server = make_server(hub)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    hub.history.start("Screen 1", load_games()[0])
+    url = "http://127.0.0.1:%d" % server.server_address[1]
+    assert json.load(urllib.request.urlopen(url + "/api/history?days=1"))["plays"] == 1
+    assert json.load(urllib.request.urlopen(url + "/api/history?days=x"))["plays"] == 1
+    with urllib.request.urlopen(url + "/history.csv") as r:
+        assert "attachment" in r.headers["Content-Disposition"] and b"Animal Crossing" in r.read()
+    server.shutdown()

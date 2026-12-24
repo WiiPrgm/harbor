@@ -27,6 +27,16 @@ iframe:focus{outline:3px solid #5b55a8}
 .card p{margin:0 0 10px} .card ul{margin:0 0 12px;padding-left:20px}
 .plain{font:600 15px var(--f-ui);color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:8px;padding:7px 14px;cursor:pointer}
 .plain:hover{background:var(--bg)} .plain:focus-visible{outline:3px solid #5b55a8;outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;margin-bottom:12px} a.plain{text-decoration:none}
+.choice{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.choice button{font:600 15px var(--f-ui);color:var(--fg);background:transparent;border:0;border-left:1px solid var(--line);padding:7px 14px;cursor:pointer}
+.choice button:first-child{border-left:0} .choice button:hover{background:var(--bg)}
+.choice button[aria-pressed=true]{background:#5b55a8;color:#fff} .choice button:focus-visible{outline:3px solid #5b55a8;outline-offset:-3px}
+.tables{display:grid;grid-template-columns:2fr 3fr;gap:12px 28px} @media (max-width:900px){.tables{grid-template-columns:1fr}}
+.tables[hidden]{display:none} .tables>div{overflow:auto;max-height:420px} .tables>div+div table{min-width:620px}
+h3{font-size:15px;margin:0 0 4px} table{width:100%;border-collapse:collapse;font-size:15px}
+th{text-align:left;font-weight:600;color:var(--muted)} th,td{padding:5px 14px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
+td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} #last td:first-child{white-space:nowrap}
 .keys{color:var(--muted);margin:12px 0}
 kbd{font-family:var(--f-mono);font-size:13px;background:var(--card);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px}
 #log{font:13px/1.5 var(--f-mono);margin:0;height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
