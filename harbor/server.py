@@ -4,6 +4,8 @@ GET  /1, /2 ...      the menu of a screen, for the monitors
 GET  /               the control page
 GET  /api/history    what was played. ?days=7 for the last seven days
 GET  /history.csv    all of it, as a spreadsheet
+GET  /settings       the settings page
+GET  /api/settings   what is in harbor.toml; POST changes some of it: {"menu": {"price": "$5"}, "screens": {"1": {"address": 1001}}}
 GET  /events         server-sent events: the whole state after every change
 POST /api/key        {"screen": 1, "key": "up"}  or  {"terminal": 1, "key": "up"}
 GET  /keyserver      the key server test page; /keyserver-report.txt is its report
@@ -20,7 +22,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from .catalog import COVERS, Catalog
 from .config import ROOT
-from .history import History
 from .kstest import KeyServerTest
 from .screen import GAMES_CHANGED, KEYS, LOST
 
@@ -32,14 +33,14 @@ mimetypes.add_type("font/woff2", ".woff2")          # not in every system's list
 class Hub:
     """The state the pages show. changed() wakes every connected page."""
 
-    def __init__(self, config, games, history_file):
+    def __init__(self, config, games):
         self.config = config
         self.condition = threading.Condition()
         self.version, self.lines = 0, []
         self.catalog = Catalog(games, config.menu["hide_empty"], log=self.log)
         self.catalog.changed = self.games_changed
-        self.history = History(self.log, history_file)
-        self.screens, self.gamecube, self.keyserver = [], None, None     # filled in by app.py
+        self.screens, self.gamecube, self.keyserver, self.history = [], None, None, None      # these are filled in by app.py
+        self.settings, self.kiosk = None, None          # no kiosk: the menus aren't opened on the monitors
         self.tester = KeyServerTest(self)
         self.run = uuid.uuid4().hex         # a new one per start, so pages know when to reload
 
@@ -58,7 +59,7 @@ class Hub:
     def snapshot(self):
         return {"run": self.run, "screens": [s.snapshot() for s in self.screens], "log": self.lines[-60:],
                 "gamecube": self.gamecube.status, "keyserver": self.keyserver.status, "games": self.catalog.snapshot(),
-                "history": self.history.version}
+                "history": self.history.version, "settings": self.settings.status()}
 
     def games_changed(self):
         for s in self.screens:
@@ -69,6 +70,7 @@ class Hub:
         while True:
             time.sleep(2)
             self.catalog.reload()
+            self.settings.check()
 
     def lost(self, slot):
         """The game on a GameCube is gone."""
@@ -91,7 +93,7 @@ class Hub:
 
     def menu(self):
         m = self.config.menu
-        return {"play_time": m["play_time"].replace("{minutes}", str(m["play_minutes"])), "play_minutes": m["play_minutes"],
+        return {"play_time": m["play_time"].replace("{minutes}", str(m["play_minutes"])),
                 "price": m["price"], "stretch": m["stretch"],
                 **self.catalog.describe([s.game for s in self.screens if s.game])}
 
@@ -131,6 +133,10 @@ class Handler(BaseHTTPRequestHandler):
             return self._events()
         if path == "/api/menu":
             return self._json(200, self.hub.menu())
+        if path == "/settings":
+            return self._file(WEB / "settings.html")
+        if path == "/api/settings":
+            return self._json(200, self.hub.settings.state())
         if path == "/keyserver":
             return self._file(WEB / "keyserver.html")
         if path == "/api/keyserver":
@@ -152,19 +158,17 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path not in ("/api/key", "/api/check", "/api/keyserver"):
+        handle = {"/api/key": self.hub.press, "/api/keyserver": self.hub.tester.do, "/api/settings": self.hub.settings.save,
+                  "/api/check": lambda _: self.hub.gamecube.check_drive()}.get(self.path)
+        if not handle:
             return self._json(404, {"error": "not found"})
         # A web page elsewhere can't send this content type without permission, so it can't press keys here
         if self.headers.get_content_type() != "application/json":
             return self._json(415, {"error": "send application/json"})
-        if self.path == "/api/check":
-            self.hub.gamecube.check_drive()
-            return self._json(200, {"ok": True})
         try:
-            message = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)))
+            message = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 20000)))
         except ValueError:
             message = None
-        handle = self.hub.press if self.path == "/api/key" else self.hub.tester.do
         error = handle(message) if isinstance(message, dict) else "not a JSON object"
         self._json(400 if error else 200, {"error": error} if error else {"ok": True})
 

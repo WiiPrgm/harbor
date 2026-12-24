@@ -700,7 +700,7 @@ def test_unknown_keys_and_controllers_are_logged_once(sim, tv):
 def test_no_address_yet(tmp_path, sim):
     hub = make_key_server_hub(tmp_path, sim.port, address=0)
     wait_for(lambda: sim.rooms[70000].channel == 73)
-    assert sim.table == {2: 70000} and any("[Screen 1] address is not set" in line for line in hub.lines)
+    assert sim.table == {2: 70000} and any("[Screen 1] the address of its TV is not set" in line for line in hub.lines)
     hub.press({"terminal": 1, "key": "a"})
     hub.press({"terminal": 1, "key": "a"})
     wait_for(lambda: hub.screens[0].state == "error")
@@ -816,7 +816,7 @@ def test_the_report(sim, tv, tester):
 def test_test_page_without_a_key_server(tmp_path):
     hub = app.build(make_config(tmp_path, ('"10.20.1.128"', '"127.0.0.1"'), ("51511", "9")), load_games(), demo=True)
     state = hub.tester.state()
-    assert not state["driver"] and "eicp" in hub.tester.do({"do": "start"}) and hub.tester.do({"do": "network"}) is None
+    assert not state["driver"] and "settings page" in hub.tester.do({"do": "start"}) and hub.tester.do({"do": "network"}) is None
     assert hub.tester.state()["network"][0][0] is False and "driver log" in hub.tester.report()
 
 
@@ -825,6 +825,7 @@ def test_test_page_without_a_key_server(tmp_path):
     ("port = 8080", 'port = "x"', "port in"), ("terminal = 2", "terminal = 1", "same terminal"),
     ("play_minutes = 60", "play_minutes = 0", "no limit"), ("play_minutes = 60", "play_minutes = -1", "0 to 1440"),
     ("attract_seconds = 12", "attract_seconds = 0", "3 to 600"),
+    ('driver = "log"', 'driver = "x"', 'has to be "log" or "eicp"'), ("boot_seconds = 10", "boot_seconds = -1", "0 to 600"),
     ("gamecube_slot = 1", "gamecube_slot = 4", "0 to 3"), ("monitor = 2", "monitr = 2", "no monitor"),
     ("[menu]", "[menus]", "no \\[menu\\]"), ("[server]", "[server", "harbor.toml"),
     ("menu_channel = 11", "menu_channel = 256", "0 to 255"), ("terminal = 2", "terminal = 0", "1 to 120")])

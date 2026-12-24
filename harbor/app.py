@@ -7,43 +7,22 @@ import time
 
 from . import __version__, winusb
 from .config import ConfigError, load, load_games
-from .eicp import KeyServer
-from .hardware import LogGameCube, LogKeyServer
 from .history import FILE
 from .kiosk import Kiosk
-from .msa500 import Msa500
 from .screen import Screen
 from .server import Hub, make_server
-
-
-def make_gamecube(config, log, demo):
-    driver = "log" if demo else config.gamecube["driver"]
-    if driver == "log":
-        return LogGameCube(log)
-    if driver == "msa500":
-        return Msa500(log, config.gamecube["unlock_key"])
-    raise ConfigError("harbor.toml: driver in [gamecube] has to be \"msa500\" or \"log\"")
-
-
-def make_keyserver(config, log, demo):
-    driver = "log" if demo else config.keyserver["driver"]
-    if driver == "log":
-        return LogKeyServer(log)
-    if driver == "eicp":
-        return KeyServer(log, config.keyserver["host"], config.keyserver["port"], config.screens)
-    raise ConfigError("harbor.toml: driver in [keyserver] has to be \"log\" or \"eicp\"")
+from .settings import Settings, make_gamecube, make_history, make_keyserver, start_gamecube, start_keyserver, times
 
 
 def build(config, games, demo=False, history_file=FILE):
-    """The hub with its screens and drivers, nothing started yet. Without a GameCube unit nothing is really played, so the
-    history isn't kept."""
-    real = not demo and config.gamecube["driver"] == "msa500"
-    hub = Hub(config, games, history_file if real else ":memory:")
+    """The hub with its screens and drivers, nothing started yet."""
+    hub = Hub(config, games)
+    hub.history = make_history(config, hub.log, demo, history_file)
+    hub.settings = Settings(hub, demo, history_file)
     hub.gamecube, hub.keyserver = make_gamecube(config, hub.log, demo), make_keyserver(config, hub.log, demo)
-    hub.screens = [Screen(i, s, hub.catalog, hub.gamecube, hub.keyserver, hub.history,
-                          config.gamecube["boot_seconds"], config.menu["play_minutes"], hub.log, hub.changed,
-                          config.menu["attract_minutes"], config.menu["attract_seconds"], config.menu["quit_minutes"])
-                   for i, s in enumerate(config.screens, 1)]
+    boot_seconds, play_minutes, *others = times(config)
+    hub.screens = [Screen(i, s, hub.catalog, hub.gamecube, hub.keyserver, hub.history, boot_seconds, play_minutes, hub.log, hub.changed,
+                          *others) for i, s in enumerate(config.screens, 1)]
     return hub
 
 
@@ -67,21 +46,20 @@ def main():
             config.server["listen"], config.server["port"], e)
     hub.log("harbor %s, %d games. Control page: http://127.0.0.1:%d/" % (
         __version__, len(hub.catalog.games), config.server["port"]))
-    if sys.platform == "win32" and not args.demo and config.gamecube["driver"] == "msa500":
-        winusb.setup(hub.log)
-    hub.keyserver.start(lambda terminal, key: hub.press({"terminal": terminal, "key": key}))
-    hub.gamecube.start(hub.lost, hub.catalog.set_drive)
+    start_keyserver(hub)
+    start_gamecube(hub)
     for s in hub.screens:
         s.start()
     threading.Thread(target=hub.watch_files, daemon=True).start()
-    kiosk = Kiosk(config, hub.log)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     if not args.no_kiosk:
-        kiosk.start()
+        hub.kiosk = Kiosk(config, hub.log)
+        hub.kiosk.start()
     signal.signal(signal.SIGTERM, signal.default_int_handler)       # stop the same way as with Ctrl-C
     signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         while True:
             time.sleep(3600)
     except KeyboardInterrupt:
-        kiosk.stop()
+        if hub.kiosk:
+            hub.kiosk.stop()

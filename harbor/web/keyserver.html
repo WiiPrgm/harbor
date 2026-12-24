@@ -17,8 +17,8 @@
   <section class="card"><h2>1 · Connection</h2>
     <p id="status"></p>
     <ul id="network" class="checks" hidden></ul>
-    <p id="setup" hidden>harbor only writes down what it would send. To use the key server, set <code>driver = "eicp"</code> under
-      <code>[keyserver]</code> in <code>harbor.toml</code> and start harbor again.</p>
+    <p id="setup" hidden>harbor only writes down what it would send. To use the key server, turn it on under Connections on the
+      <a href="/settings#connections">settings page</a>.</p>
     <div class="bar left"><button class="plain" data-do="network">Check the network</button>
       <button class="plain main" id="toggle"></button></div>
     <p class="hint" id="onoff"></p>
@@ -52,8 +52,8 @@
   </div>
 
   <section class="card"><h2>5 · Report</h2>
-    <div id="keep" hidden><p>These settings worked, but they aren't in <code>harbor.toml</code> yet. Change them there, in the block of their screen, and start
-      harbor again.</p><pre id="lines" class="lines boxed"></pre></div>
+    <div id="keep" hidden><p>These settings worked, but they aren't saved yet.</p><pre id="lines" class="lines boxed"></pre>
+      <div class="bar left"><button class="plain main" id="save">Save these settings</button></div></div>
     <p>The report has everything on this page and every message that was sent and received.</p>
     <a class="plain" href="/keyserver-report.txt">Save the report</a></section>
   <p id="error" role="alert" hidden></p>

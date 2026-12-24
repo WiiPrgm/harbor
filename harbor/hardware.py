@@ -32,6 +32,9 @@ class LogGameCube:
     def check_drive(self):
         """Read the titles again."""
 
+    def close(self):
+        """Another driver takes over."""
+
     def launch(self, bank, slot):
         self.log("GC   StartGame bank %d on GameCube %d (not sent)" % (bank, slot))
 
@@ -56,6 +59,9 @@ class LogKeyServer:
 
     def start(self, on_key):
         """on_key(terminal, key) is called for every key press; key is one of screen.KEYS."""
+
+    def close(self):
+        """Another driver takes over."""
 
     def route_keys(self, terminal, slot):
         """Send the terminal's controller to a GameCube."""

@@ -66,13 +66,15 @@ def command(browser, url, profile, place, extra_flags):
 class Kiosk:
     def __init__(self, config, log):
         self.config, self.log = config, log
-        self.running, self.processes = True, {}
+        self.stopped, self.processes = None, {}
 
     def start(self):
+        self.stopped, self.processes = threading.Event(), {}
         browser, places = find_browser(self.config.kiosk["browser"]), monitors()
         port = self.config.server["port"]
         if not browser:
-            self.log("no Chromium, Chrome or Edge found: open the pages /1, /2 ... yourself, or set browser in harbor.toml")
+            self.log("no Chromium, Chrome or Edge found: open the pages /1, /2 ... yourself, or set browser in "
+                     "harbor.toml")
             return
         for number, screen in enumerate(self.config.screens, 1):
             url = "http://127.0.0.1:%d/%d" % (port, number)
@@ -82,23 +84,34 @@ class Kiosk:
                 continue
             profile = Path.home() / ".harbor" / ("screen%d" % number)      # its own profile = its own window
             cmd = command(browser, url, profile, places[screen.monitor - 1], self.config.kiosk["extra_flags"])
-            threading.Thread(target=self._keep_open, args=(screen.name, cmd), daemon=True).start()
+            threading.Thread(target=self._keep_open, args=(number, screen.name, cmd, self.stopped, self.processes), daemon=True).start()
 
-    def _keep_open(self, name, cmd):
-        while self.running:
+    def _keep_open(self, number, name, cmd, stopped, processes):
+        while not stopped.is_set():
             try:
-                process = self.processes[name] = subprocess.Popen(cmd, stdout=subprocess.DEVNULL,
-                                                                  stderr=subprocess.DEVNULL)
+                process = processes[number] = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
             except OSError as e:
                 self.log("[%s] the browser didn't start: %s" % (name, e))
                 return
+            if stopped.is_set():                    # just now
+                process.terminate()
             code = process.wait()
-            if code == 0 or not self.running:       # closed by hand
+            if code == 0 or stopped.is_set():       # closed by hand
                 return
             self.log("[%s] the browser stopped (code %d), starting it again" % (name, code))
             time.sleep(2)
 
     def stop(self):
-        self.running = False
-        for p in self.processes.values():
+        self.stopped.set()
+        for p in list(self.processes.values()):
             p.terminate()
+
+    def restart(self):
+        """The windows have to be on other monitors. A browser that is still closing would keep its new window from opening."""
+        self.stop()
+        for p in list(self.processes.values()):
+            try:
+                p.wait(5)
+            except subprocess.TimeoutExpired:
+                p.kill()
+        self.start()

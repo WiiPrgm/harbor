@@ -82,7 +82,7 @@ function draw(s) {
   $("timeleft").textContent = s.minutes === null ? "" : `, with ${s.minutes} minute${s.minutes === 1 ? "" : "s"} of play time left`;
   for (const e of document.querySelectorAll(".answer")) e.textContent = s.answer === null ? "" :
     ` Without an answer the game ends in ${s.answer} minute${s.answer === 1 ? "" : "s"}.`;
-  $("again").textContent = `Another ${menu.play_minutes} minutes` + (menu.price ? `: ${menu.price}` : "") + ".";
+  $("again").textContent = `Another ${s.again} minutes` + (menu.price ? `: ${menu.price}` : "") + ".";
   $("secs").textContent = s.left;
   $("bar").style.width = (s.boot - s.left) / s.boot * 100 + "%";
 }
@@ -110,6 +110,7 @@ async function update(all) {
   latest = all;
   if (menu.version !== all.games.version) {
     menu = await (await fetch("/api/menu")).json();
+    fit();
     if (latest !== all) return;                                         // a newer state came in while the list was loading
   }
   const s = all.screens[NUMBER - 1];

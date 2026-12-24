@@ -185,8 +185,9 @@ class Terminal:
 
 class KeyServer:
     def __init__(self, log, host, port, screens):
-        self.log, self.host, self.port = log, host, port
-        self.terminals = {s.terminal: Terminal(s, i) for i, s in enumerate(screens, 1)}
+        self.log = log
+        self._set_up(host, port, screens)
+        self.setup, self.closed = 0, False  # counts the changes that need a new connection
         self.status = "not connected yet"
         self.commands = None                # the Link for commands, None while there is no connection
         self.stream = None                  # the Link for keys
@@ -199,15 +200,44 @@ class KeyServer:
         self.events, self.count = deque(maxlen=200), 0
         self.testing = False                # True: keys aren't passed on
 
+    def _set_up(self, host, port, screens):
+        self.host, self.port = host, port
+        self.terminals = {s.terminal: Terminal(s, i) for i, s in enumerate(screens, 1)}
+
     def start(self, on_key):
         self.on_key = on_key
         threading.Thread(target=self._run, daemon=True, name="key server").start()
+
+    def configure(self, host, port, screens):
+        """Other TVs or another key server. What the test page has collected stays."""
+        with self.lock:
+            self._set_up(host, port, screens)
+            self._start_again("it starts again with new settings")
+
+    def close(self):
+        self.closed = True
+        self._start_again("it isn't used any more")
+
+    def _start_again(self, why):
+        """The polling table can only be filled at the start, so the connection is made again."""
+        with self.lock:
+            self.failure, self.setup = why, self.setup + 1
+            if self.commands:
+                self._disconnect()
+        self.wake.set()
+
+    def _disconnect(self):
+        self.commands = None
+        try:
+            self.stream.sock.shutdown(socket.SHUT_RDWR)                 # ends _listen(), and with it the session
+        except OSError:
+            pass
 
     # ---- what the screens ask for
     def _usable(self, terminal):
         t = self.terminals[terminal]
         if not t.address:
-            raise HardwareError("terminal %d has no address in harbor.toml" % terminal)
+            raise HardwareError("%s has no TV yet: its address is not set" % t.name)
         return t
 
     def route_keys(self, terminal, slot):
@@ -242,14 +272,9 @@ class KeyServer:
         self._tv_status(t)
 
     def set_address(self, t, address):
-        """Use another TV for a screen. The polling table can only be filled at the start, so the connection is made again."""
+        """Use another TV for a screen."""
         t.address = address
-        self.failure = "it starts again with a new address"
-        with self.lock:
-            if self.commands:
-                self.commands = None
-                self.stream.sock.shutdown(socket.SHUT_RDWR)
-        self.wake.set()
+        self._start_again("it starts again with a new address")
 
     # ---- commands
     def _send(self, request, args=b"", size=0):
@@ -259,11 +284,8 @@ class KeyServer:
             try:
                 return self.commands.request(request, args, size)
             except OSError as e:
-                self.commands, self.failure = None, "%s: %s" % (request.name, e)
-                try:
-                    self.stream.sock.shutdown(socket.SHUT_RDWR)         # ends _listen(), and with it the session
-                except OSError:
-                    pass
+                self.failure = "%s: %s" % (request.name, e)
+                self._disconnect()
                 raise HardwareError(self.failure)
 
     def _route(self, t):
@@ -280,6 +302,8 @@ class KeyServer:
 
     def _tv_status(self, t):
         """(channel, program, command group)"""
+        if self.terminals.get(t.number) is not t:
+            raise HardwareError("the settings of %s were changed" % t.name)
         data = self._send(Rid.RR_TV_STATUS, struct.pack("<H", t.number), 16)
         program = data[2] | data[3] << 8
         t.seen = "%s mode, channel %d%s" % (MODES.get(data[0], data[0]), data[1], " program %d" % program if program else "")
@@ -318,23 +342,25 @@ class KeyServer:
 
     # ---- the connection
     def _run(self):
-        while True:
+        while not self.closed:
             try:
                 self._session()
             except (OSError, HardwareError) as e:
                 status = "not connected (%s)" % (self.failure or e)
-                if status != self.status:   # once, not for every try
+                if status != self.status and not self.closed:           # once, not for every try
                     self.status = status
                     self.log("KSR  %s. Trying again every %d seconds" % (status, RETRY_SECONDS))
             self.wake.wait(RETRY_SECONDS)
             self.wake.clear()
 
     def _session(self):
-        self.failure = None
+        self.failure, setup = None, self.setup
         with Link(self.host, self.port, "commands", self.trace) as commands, Link(self.host, self.port, "keys", self.trace) as keys, \
                 Link(self.host, self.port, "updates", self.trace) as updates:
             firmware = self._bring_up(commands, keys, updates)
             with self.lock:
+                if self.setup != setup:     # something was changed meanwhile
+                    raise HardwareError("it starts again")
                 self.commands, self.stream, self.polled = commands, keys, None
             try:
                 for t in self.terminals.values():
@@ -371,7 +397,7 @@ class KeyServer:
         commands.request(Rid.RC_STOP_POLL)
         for t in self.terminals.values():
             if not t.address:
-                self._report("[%s] address is not set in harbor.toml, so its terminal can't be used yet" % t.name)
+                self._report("[%s] the address of its TV is not set, so the key server can't use it yet" % t.name)
         # The used ones first, then 0 = "nothing there" for the others
         addresses = {t.number: t.address for t in self.terminals.values() if t.address}
         for number in [*addresses, *(n for n in range(1, TABLE + 1) if n not in addresses)]:
@@ -408,7 +434,7 @@ class KeyServer:
                 try:
                     self._tune(t)
                 except HardwareError as e:
-                    if self.commands:       # otherwise the next connection does it
+                    if self.commands and self.terminals.get(t.number) is t:     # otherwise the next connection does it
                         self.log("KSR  [%s] ERROR %s. MENU on its controller tries again" % (t.name, e))
 
     # ---- events
@@ -480,7 +506,7 @@ class KeyServer:
         number, what = struct.unpack_from("<HB", data)
         if what == DISCOVERED:
             self.found.add(int.from_bytes(data[4:7], "big"))
-            self._report("found a TV with the address %d. To use it, put that in harbor.toml"
+            self._report("found a TV with the address %d. To use it, give it to a screen on the settings page"
                          % int.from_bytes(data[4:7], "big"))
         elif what == LOST and number in self.terminals:
             self.log("KSR  [%s] its terminal doesn't answer any more" % self.terminals[number].name)

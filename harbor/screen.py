@@ -25,8 +25,11 @@ KEYS = ("up", "down", "left", "right", "a", "b", "menu")
 # These come in like keys:
 LOST = "lost"                               # the GameCube unit was restarted, so the game is gone
 GAMES_CHANGED = "games changed"             # other games are in the menu now
+TIMES_CHANGED = "times changed"             # set_times() was called
+RESET = "reset"                             # this screen has another TV or GameCube now
 PER_PAGE = 6
 IDLE = ("browse", "info", "error")          # where a guest may have walked away
+IN_USE = ("loading", "playing", "quit", "timeup")
 ANSWER_SECONDS = 300                        # how long "time is up" waits for an answer before the game is stopped
 
 
@@ -35,16 +38,17 @@ class Screen(threading.Thread):
                  attract_minutes=0, attract_seconds=12, quit_minutes=0):
         super().__init__(daemon=True, name="screen %d" % number)
         self.number, self.config, self.catalog = number, config, catalog
-        self.gamecube, self.keyserver, self.boot_seconds = gamecube, keyserver, boot_seconds
+        self.gamecube, self.keyserver = gamecube, keyserver
+        self.lock = threading.RLock()       # held while a key is handled. settings.py takes it to change the three above
         self.history, self.play = history, None     # self.play: the running game's line in the history
         self.changed = changed              # called after every change
         self._log = log
         self.state, self.left = "browse", 0
         self.game, self.selected = None, 0          # the highlighted or running one / where it is in the menu
         self._select(0)
-        self.play_seconds = play_minutes * 60       # 0 = no limit
-        self.attract_after, self.attract_seconds = attract_minutes * 60, attract_seconds
-        self.quit_seconds, self.answer_by = quit_minutes * 60, None     # when a question is answered with "quit"
+        self.set_times(boot_seconds, play_minutes, attract_minutes, attract_seconds, quit_minutes)
+        self.limit = self.play_seconds              # what the running game gets for each order. It keeps that to its end
+        self.answer_by = None                       # when a question is answered with "quit"
         self.to_show = []                           # banks that the attract mode hasn't shown yet
         self.time_left, self.clock = 0, None        # seconds of play time left when the clock last stopped / started when
         self.played, self.orders = 0, 0             # seconds played until then / how often play time was ordered
@@ -52,26 +56,33 @@ class Screen(threading.Thread):
         self.next_tick = None               # when tick() is due
         self.keys = queue.Queue()
 
+    def set_times(self, boot_seconds, play_minutes, attract_minutes, attract_seconds, quit_minutes):
+        self.boot_seconds, self.play_seconds = boot_seconds, play_minutes * 60          # 0 = no limit
+        self.attract_after, self.attract_seconds, self.quit_seconds = attract_minutes * 60, attract_seconds, quit_minutes * 60
+
     # ---- thread
     def press(self, key):
         self.keys.put(key)
 
     def run(self):
-        self.reset()
-        self._wait_for_guest()
+        with self.lock:
+            self.reset()
+            self._wait_for_guest()
         while True:
             try:
                 key = self.keys.get(timeout=None if self.next_tick is None else
                                     max(0, self.next_tick - time.monotonic()))
             except queue.Empty:
-                self.tick()
+                with self.lock:
+                    self.tick()
             else:
-                self.key(key)
+                with self.lock:
+                    self.key(key)
 
     def snapshot(self):
         return {"number": self.number, "name": self.config.name, "state": self.state, "selected": self.selected,
                 "game": self.game and self.game.bank, "left": self.left, "boot": self.boot_seconds, "minutes": self.minutes_left(),
-                "answer": self._answer_minutes()}
+                "again": self.limit // 60, "answer": self._answer_minutes()}
 
     # ---- helpers
     @property
@@ -96,7 +107,7 @@ class Screen(threading.Thread):
         if channel:
             self.keyserver.tune(self.config.terminal, channel)
         else:
-            self.log("%s is not set in harbor.toml, so the channel stays as it is" % what)
+            self.log("%s is not set, so the channel stays as it is" % what)
 
     def _tune_menu(self):
         self._tune("menu_channel", self.config.menu_channel)
@@ -118,7 +129,7 @@ class Screen(threading.Thread):
     # ---- pause and play time
     def minutes_left(self):
         """Play time left in minutes, rounded up. None = there is no limit."""
-        if not self.play_seconds:
+        if not self.limit:
             return None
         used = 0 if self.clock is None else time.monotonic() - self.clock
         return math.ceil(max(0, self.time_left - used) / 60)
@@ -169,7 +180,8 @@ class Screen(threading.Thread):
 
     # ---- starting a game
     def _start_game(self):
-        self.left, self.time_left, self.played, self.orders = self.boot_seconds, self.play_seconds, 0, 1
+        self.limit = self.play_seconds
+        self.left, self.time_left, self.played, self.orders = self.boot_seconds, self.limit, 0, 1
         self._show("loading")
         self.log("starting %s (bank %d)" % (self.game.title, self.game.bank))
         try:
@@ -234,7 +246,7 @@ class Screen(threading.Thread):
     def _tick_playing(self):
         """A minute of play time has passed."""
         self._stop_clock()
-        if self.time_left >= 1 or not self.play_seconds:
+        if self.time_left >= 1 or not self.limit:
             self._start_clock()
             self.changed()
             return
@@ -276,9 +288,17 @@ class Screen(threading.Thread):
     def key(self, key):
         if key == GAMES_CHANGED:
             self._show(self.state)
+        elif key == TIMES_CHANGED:
+            if self.state in IDLE or self.state == "attract" and not self.attract_after:
+                self.next_tick = None
+                self._show("browse" if self.state == "attract" else self.state)
+        elif key == RESET:
+            if self.state not in IN_USE:    # somebody was faster and has started a game: that did everything already
+                self.reset()
+                self._show("browse")
         elif key != LOST:
             getattr(self, "_key_" + self.state)(key)
-        elif self.state in ("loading", "playing", "quit", "timeup"):
+        elif self.state in IN_USE:
             self._failed("the GameCube unit was restarted, %s is gone" % self.game.title, "the GameCube unit was restarted")
         if key != GAMES_CHANGED:
             self._wait_for_guest()
@@ -351,8 +371,8 @@ class Screen(threading.Thread):
 
     def _key_timeup(self, key):             # MENU does nothing here: it could cost the guest the game's progress
         if key == "a":
-            self.log("another %d minutes of %s" % (self.play_seconds // 60, self.game.title))
-            self.time_left = self.play_seconds
+            self.log("another %d minutes of %s" % (self.limit // 60, self.game.title))
+            self.time_left = self.limit
             self.orders += 1
             self._go_on()
         elif key == "b":

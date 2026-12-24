@@ -54,3 +54,13 @@ tr.bad td:last-child::after{content:"  ✕";color:var(--gcB);font-weight:700}
 .keys{color:var(--muted);margin:12px 0}
 kbd{font-family:var(--f-mono);font-size:13px;background:var(--card);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px}
 #log{font:13px/1.5 var(--f-mono);margin:0;height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}
+/* settings */
+fieldset{border:0;margin:0;padding:0;min-width:0} .set{display:grid;grid-template-columns:190px minmax(250px,auto) 1fr;gap:4px 20px;align-items:center;padding:7px 0;border-bottom:1px solid var(--line)}
+.set:last-of-type{border-bottom:0} .set>label,.set>span,#tvs th{font-weight:600;color:var(--fg)} .set>p,#tvs .hint{margin:0;color:var(--muted);font-size:15px} .set>.wide{grid-column:2/4}
+.set input[type=text]{width:250px} input[type=checkbox]{width:20px;height:20px;margin:6px 0;accent-color:#5b55a8} #offer{font-weight:600}
+#tvs th,#tvs td{vertical-align:middle} #tvs th{white-space:nowrap} #tvs input[type=number]{width:8.5em} #tvs input[type=text]{width:12em} #tvs select{max-width:16em} #tvs .hint{min-width:200px} #found{margin:12px 0 0}
+input:focus-visible,select:focus-visible{outline:3px solid #5b55a8;outline-offset:1px} .changed{border-color:#5b55a8;box-shadow:inset 0 0 0 1px #5b55a8} input[type=checkbox].changed{outline:2px solid #5b55a8;outline-offset:2px}
+.alert{background:#7a1f19;color:#fff;border-radius:10px;padding:12px 16px;margin:0 0 16px;overflow-wrap:anywhere}
+.savebar{position:sticky;bottom:0;display:flex;flex-wrap:wrap;gap:10px;align-items:center;background:var(--bg);border-top:1px solid var(--line);padding:12px 0;margin:18px 0}
+.savebar p{flex:1 1 260px;margin:0} .savebar .bad{color:var(--gcB);font-weight:600} @media (prefers-color-scheme:dark){.savebar .bad{color:#ff8a80}}
+@media (max-width:760px){.savebar p{flex-basis:150px} .set{grid-template-columns:1fr} .set>.wide{grid-column:auto} #tvs .hint{display:none}}

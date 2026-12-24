@@ -1,5 +1,5 @@
 "use strict";
-let run = null, played = null, days = 1;
+let names = null, played = null, days = 1;
 const $ = id => document.getElementById(id);
 
 function post(path, message) {
@@ -56,8 +56,11 @@ $("check").addEventListener("click", () => post("/api/check", {}));
 
 new EventSource("/events").onmessage = e => {
   const all = JSON.parse(e.data), log = $("log");
-  if (run !== all.run) build(all.screens);
-  run = all.run;
+  const now = all.run + JSON.stringify(all.screens.map(s => s.name));
+  if (names !== now) build(all.screens);
+  names = now;
+  const s = all.settings;
+  $("settings").textContent = s.problem ? " · harbor.toml has a mistake, see the log" : s.waiting.length ? ` · new ones wait for ${s.waiting.join(" and ")}` : "";
   for (const what of ["gamecube", "keyserver"]) $(what).textContent = all[what];
   drawGames(all.games);
   if (played !== all.run + all.history) drawHistory();

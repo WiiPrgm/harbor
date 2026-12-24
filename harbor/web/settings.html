@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>harbor settings</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/fonts.css">
+<link rel="stylesheet" href="/web/control.css">
+</head>
+<body>
+<div class="wrap">
+  <p class="back"><a href="/">← harbor</a></p>
+  <h1>Settings</h1>
+  <p class="lead">Play time, price and menu change at once. TVs, channels and connections change as soon as nobody plays.</p>
+  <p id="problem" class="alert" role="alert" hidden></p>
+  <form id="form" autocomplete="off"><fieldset id="fields" disabled>
+  <section class="card"><h2>TVs and channels</h2>
+    <div class="scroll"><table id="tvs"><thead></thead><tbody></tbody></table></div>
+    <p class="hint" id="found"></p>
+  </section>
+
+  <section class="card"><h2>Play time and price</h2>
+    <div class="set"><label for="play_minutes">Play time</label><div><input id="play_minutes" name="menu.play_minutes" type="number"> minutes</div>
+      <p>For each order. Only the time on the TV counts. A running game keeps its own. 0 = no limit</p></div>
+    <div class="set"><label for="price">Price</label><div><input id="price" name="menu.price" type="text" maxlength="60"></div>
+      <p>Only text, harbor charges nothing</p></div>
+    <div class="set"><label for="play_time">Text before the price</label><div><input id="play_time" name="menu.play_time" type="text" maxlength="80"></div>
+      <p><code>{minutes}</code> becomes the play time</p></div>
+    <div class="set"><span>On the order screen</span><div class="wide" id="offer"></div></div>
+    <div class="set"><label for="boot_seconds">Countdown</label><div><input id="boot_seconds" name="gamecube.boot_seconds" type="number"> seconds</div>
+      <p>After an order, until the TV changes to the GameCube</p></div>
+    <div class="set"><label for="quit_minutes">"Quit?" waits</label><div><input id="quit_minutes" name="menu.quit_minutes" type="number"> minutes</div>
+      <p>Then the paused game is stopped. 0 = forever</p></div>
+  </section>
+
+  <section class="card"><h2>Menu</h2>
+    <div class="set"><label for="attract_minutes">Show games after</label><div><input id="attract_minutes" name="menu.attract_minutes" type="number"> minutes</div>
+      <p>Without a key press, the TV shows one game after the other. 0 = never</p></div>
+    <div class="set"><label for="attract_seconds">Each game stays</label><div><input id="attract_seconds" name="menu.attract_seconds" type="number"> seconds</div></div>
+    <div class="set"><label for="hide_empty">Hide missing games</label><div><input id="hide_empty" name="menu.hide_empty" type="checkbox"></div>
+      <p>Games whose bank is empty on the GameCube unit's drive</p></div>
+    <div class="set"><label for="stretch">Fill 4:3 TVs</label><div><input id="stretch" name="menu.stretch" type="checkbox"></div>
+      <p>Stretches the menu. Otherwise it has black bars there</p></div>
+  </section>
+
+  <section class="card" id="connections"><h2>Connections</h2>
+    <div class="set"><label for="gc">GameCube unit</label><div><select id="gc" name="gamecube.driver"><option value="msa500">On USB</option>
+      <option value="log">Off, only log the commands</option></select></div><p id="gamecube"></p></div>
+    <div class="set"><label for="ks">Key server</label><div><select id="ks" name="keyserver.driver"><option value="eicp">On the network</option>
+      <option value="log">Off, only log the commands</option></select></div><p><span id="keyserver"></span> · <a href="/keyserver">test it</a></p></div>
+    <div class="set"><label for="host">Its address</label><div><input id="host" name="keyserver.host" type="text" maxlength="80" required></div>
+      <p>Normally 10.20.1.128. This computer then has to be 10.20.1.1, mask 255.255.248.0</p></div>
+    <div class="set"><label for="port">Its port</label><div><input id="port" name="keyserver.port" type="number"></div><p>Normally 51511</p></div>
+    <p class="hint" id="demo" hidden>harbor was started with --demo, so both stay off until it is started without it.</p>
+  </section>
+  </fieldset>
+  <div class="savebar"><p id="message" role="status"></p>
+    <button type="button" class="plain" id="undo">Undo</button><button class="plain main" id="save">Save</button></div>
+  </form>
+  <p class="hint">Everything is stored in <code>harbor.toml</code>. The address of this page, the browser and the unit's unlock key can only be changed there.
+    The games are in <code>games.json</code>.</p>
+</div>
+<script src="/web/settings.js"></script>
+</body>
+</html>

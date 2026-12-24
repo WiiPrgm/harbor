@@ -64,7 +64,7 @@ class Msa500:
 
     def __init__(self, log, unlock_key, open_device=_open):
         self.log, self.key, self.open_device = log, unlock_key, open_device
-        self.dev = None
+        self.dev, self.closed = None, False
         self.lock = threading.Lock()        # both screens share the unit
         self.status = "not connected yet"
         self.games, self.lost = set(), lambda slot: None    # slots with a game / called when a restart has ended one
@@ -74,8 +74,13 @@ class Msa500:
         self.lost, self.drive = lost, drive
         threading.Thread(target=self._watch, daemon=True, name="GameCube unit").start()
 
+    def close(self):
+        """Let go of the unit, so that another program or driver can use it."""
+        with self.lock:
+            self.closed, self.dev = True, None
+
     def _watch(self):
-        while True:
+        while not self.closed:
             self.watch()
             time.sleep(self.WATCH_S)
 
@@ -89,7 +94,7 @@ class Msa500:
                 status = self._text(self._send(0x02))
             except HardwareError as e:
                 status = str(e)
-            if status != self.status:
+            if status != self.status and not self.closed:
                 self.status = status
                 self.log("GC   " + status)
         if status == "connected" and self.unread:
@@ -142,6 +147,8 @@ class Msa500:
         return self._try_twice(_request, request, value, index, once=request in (0x06, 0x07))
 
     def _try_twice(self, transfer, *args, once=False):
+        if self.closed:
+            raise HardwareError("the GameCube unit isn't used any more")
         for attempt in (2,) if once else (1, 2):
             try:
                 if self.dev is None:

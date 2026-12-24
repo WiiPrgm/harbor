@@ -62,6 +62,16 @@ class Catalog:
                 notes.append("bank %d: \"%s\" is on the drive, but not in the menu" % (bank, title))
         self.shown, self.notes = tuple(shown), notes
 
+    def configure(self, hide_empty):
+        """The settings have changed. The pages load everything again, the texts too."""
+        self.hide_empty = hide_empty
+        self._update()
+
+    def forget_drive(self):
+        """There is another GameCube unit now, or none."""
+        self.banks = self.checked = None
+        self._update()
+
     def _update(self):
         self._compare()
         self.version += 1

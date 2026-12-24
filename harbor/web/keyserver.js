@@ -127,6 +127,7 @@ $("toggle").addEventListener("click", async () => {
   if (await ask({do: start ? "start" : "stop"}) && start)
     for (const t of state.tvs) if (t.address) await ask({do: "status", terminal: t.terminal});
 });
+$("save").addEventListener("click", () => ask({do: "save"}));
 document.querySelector("[data-do=network]").addEventListener("click", async e => {
   e.target.disabled = true;
   await ask({do: "network"});

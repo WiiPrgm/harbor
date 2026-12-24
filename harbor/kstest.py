@@ -10,10 +10,10 @@ import time
 from . import __version__
 from .eicp import KeyServer
 from .hardware import HardwareError
+from .screen import IN_USE
 
 KEEP_SECONDS = 30                           # without a sign of the page the test ends
 OUR_ADDRESS, ITS_ADDRESS = "10.20.1.1", "10.20.1.128"
-IN_USE = ("loading", "playing", "quit", "timeup")
 # Button -> what harbor should take it for. None: harbor has no use for it, but its code is good to know.
 BUTTONS = {"A": "a", "B": "b", "Cross up": "up", "Cross down": "down", "Cross left": "left", "Cross right": "right",
            "Stick up": "up", "Stick down": "down", "Stick left": "left", "Stick right": "right", "MENU": "menu",
@@ -67,11 +67,12 @@ class KeyServerTest:
                  "on": self.on, "network": self.network, "tried": self.tried[-12:], "expected": BUTTONS, "buttons": self.buttons,
                  "keep": self._keep()}
         if server:
+            screens = self._screens()
             state["found"] = sorted(server.found)
             state["keys"] = list(server.events)[-40:]
             state["tvs"] = [{"name": t.name, "terminal": t.number, "address": t.address, "menu_channel": s.config.menu_channel,
                              "gamecube_channel": s.config.gamecube_channel, "slot": s.config.gamecube_slot, "tv": t.seen}
-                            for t, s in ((t, self._screens()[t.number]) for t in server.terminals.values())]
+                            for t, s in ((t, screens.get(t.number)) for t in server.terminals.values()) if s]
         return state
 
     def do(self, message):
@@ -81,11 +82,13 @@ class KeyServerTest:
             if what == "network":
                 self.network = check_network(self.hub.config.keyserver["host"], self.hub.config.keyserver["port"])
             elif not self.server:
-                return 'set driver = "eicp" in harbor.toml first'
+                return "harbor doesn't use the key server yet. Change that on the settings page"
             elif what == "start":
                 return self._start()
             elif what == "stop":
                 self._stop()
+            elif what == "save":
+                return self.hub.settings.save({"screens": {self._screens()[n].number: s for n, s in self._new().items()}})
             elif what == "button":
                 return self._button(message)
             elif not self.on:
@@ -122,7 +125,9 @@ class KeyServerTest:
         self.on = self.server.testing = False
         self.hub.log("KSR  the test is over")
         for number, s in self._screens().items():
-            t = self.server.terminals[number]
+            t = self.server.terminals.get(number)
+            if not t:
+                continue
             t.program = s.config.menu_program
             if t.address:
                 try:
@@ -180,21 +185,22 @@ class KeyServerTest:
         if any(o.address == address for o in self.server.terminals.values() if o is not t):
             return "another screen has this address"
         self.server.set_address(t, address)
-        self._result(t, "address %d until harbor is started again" % address)
+        self._result(t, "address %d" % address)
         self._worked(terminal, address=address)
 
     def _worked(self, terminal, **settings):
         self.worked.setdefault(terminal, {}).update(settings)
 
+    def _new(self):
+        """What worked and isn't in harbor.toml yet: terminal -> settings"""
+        saved = {s.terminal: s for s in self.hub.settings.saved.screens}
+        found = {n: {k: v for k, v in settings.items() if getattr(saved[n], k) != v} for n, settings in self.worked.items()
+                 if n in saved and n in self._screens()}
+        return {n: settings for n, settings in found.items() if settings}
+
     def _keep(self):
-        """What worked and isn't in harbor.toml yet, as lines for it: [(screen, [line])]"""
-        found = []
-        for number, settings in self.worked.items():
-            config = self._screens()[number].config
-            lines = ["%s = %d" % (k, v) for k, v in settings.items() if getattr(config, k) != v]
-            if lines:
-                found.append((config.name, lines))
-        return found
+        """The same as lines: [(screen, [line])]"""
+        return [(self._screens()[n].config.name, ["%s = %d" % item for item in settings.items()]) for n, settings in self._new().items()]
 
     def _button(self, message):
         name, event = message.get("name"), message.get("event")
