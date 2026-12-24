@@ -6,6 +6,8 @@ GET  /api/history    what was played. ?days=7 for the last seven days
 GET  /history.csv    all of it, as a spreadsheet
 GET  /events         server-sent events: the whole state after every change
 POST /api/key        {"screen": 1, "key": "up"}  or  {"terminal": 1, "key": "up"}
+GET  /keyserver      the key server test page; /keyserver-report.txt is its report
+GET  /api/keyserver  what that page shows; POST carries out what its buttons ask for
 POST /api/check      {}: compare the menu with the drive again
 """
 import json
@@ -19,6 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from .catalog import COVERS, Catalog
 from .config import ROOT
 from .history import History
+from .kstest import KeyServerTest
 from .screen import GAMES_CHANGED, KEYS, LOST
 
 WEB = ROOT / "harbor" / "web"
@@ -37,6 +40,7 @@ class Hub:
         self.catalog.changed = self.games_changed
         self.history = History(self.log, history_file)
         self.screens, self.gamecube, self.keyserver = [], None, None     # filled in by app.py
+        self.tester = KeyServerTest(self)
         self.run = uuid.uuid4().hex         # a new one per start, so pages know when to reload
 
     def changed(self):
@@ -77,6 +81,8 @@ class Hub:
         key, number, terminal = (message.get(k) for k in ("key", "screen", "terminal"))
         if key not in KEYS:
             return "key has to be one of: " + ", ".join(KEYS)
+        if self.tester.on:
+            return "the key server is being tested"
         for s in self.screens:
             if number == s.number or (number is None and terminal == s.config.terminal):
                 s.press(key)
@@ -125,6 +131,13 @@ class Handler(BaseHTTPRequestHandler):
             return self._events()
         if path == "/api/menu":
             return self._json(200, self.hub.menu())
+        if path == "/keyserver":
+            return self._file(WEB / "keyserver.html")
+        if path == "/api/keyserver":
+            return self._json(200, self.hub.tester.state())
+        if path == "/keyserver-report.txt":
+            return self._send(200, self.hub.tester.report().encode(), "text/plain; charset=utf-8",
+                              time.strftime("harbor-keyserver-%Y-%m-%d-%H%M.txt"))
         if path == "/api/history":
             days = re.fullmatch(r"days=(\d{1,4})", query)
             return self._json(200, self.hub.history.summary(int(days[1]) if days else 0))
@@ -139,7 +152,7 @@ class Handler(BaseHTTPRequestHandler):
         self._json(404, {"error": "not found"})
 
     def do_POST(self):
-        if self.path not in ("/api/key", "/api/check"):
+        if self.path not in ("/api/key", "/api/check", "/api/keyserver"):
             return self._json(404, {"error": "not found"})
         # A web page elsewhere can't send this content type without permission, so it can't press keys here
         if self.headers.get_content_type() != "application/json":
@@ -151,7 +164,8 @@ class Handler(BaseHTTPRequestHandler):
             message = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length", 0)), 1000)))
         except ValueError:
             message = None
-        error = self.hub.press(message) if isinstance(message, dict) else "not a JSON object"
+        handle = self.hub.press if self.path == "/api/key" else self.hub.tester.do
+        error = handle(message) if isinstance(message, dict) else "not a JSON object"
         self._json(400 if error else 200, {"error": error} if error else {"ok": True})
 
     def _events(self):

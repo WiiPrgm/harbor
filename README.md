@@ -75,10 +75,12 @@ its own commands to the key server. The key server doesn't need Marina's DHCP: b
 
 1. Connect harbor's machine to the hub and to the GameCube unit's USB port. `ping 10.20.1.128` should get an answer. Set
    `driver = "eicp"` under `[keyserver]` and start harbor. The control page should say "connected, firmware ...".
-2. harbor logs the address of each TV that the key server finds. Put it in `address` of the right screen.
-3. Set the channels, restart harbor, and press MENU on a controller: its TV should change to the menu.
-4. Move around in the menu. If a key does nothing, the log shows its code.
-5. Start a game, try the controller, then press MENU.
+2. Open the **key server test** from the control page (`/keyserver`) and go through it from top to bottom. It shows the TVs that the key
+   server finds and lets you give each screen its TV, try channels by hand, and press every button once to see what harbor makes of it.
+   Meanwhile the screens don't react to keys.
+3. At the end it lists the settings that worked. Put them into `harbor.toml` and restart harbor.
+4. Press MENU on a controller: its TV should change to the menu. Start a game, try the controller, then press MENU.
+5. If something doesn't work, save the report at the bottom of the test page. It has every message to and from the key server.
 
 If the connection is lost, harbor makes it again by itself and restores channels and controllers. Until then the menus go on,
 but no game can be started. The GameCube's channel has to be an analog one, as on LodgeNet's system; the menu's can also be
@@ -108,6 +110,6 @@ Keys: `up down left right a b menu`. `"screen": 1` works instead of `"terminal"`
 
 ## Files
 `screen.py` what each key does · `catalog.py` the games in the menu and on the drive · `titles.py` whether two titles mean the same game · `history.py` what was played · `server.py` web server · `kiosk.py` monitors and browsers · `msa500.py` GameCube unit ·
-`winusb.py` its driver on Windows · `eicp.py` key server · `hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
+`winusb.py` its driver on Windows · `eicp.py` key server · `kstest.py` its test page · `hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
 
 Fonts: Antonio, Source Sans 3 and Source Code Pro, SIL Open Font License (`harbor/web/fonts/`).

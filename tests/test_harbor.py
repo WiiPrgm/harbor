@@ -13,7 +13,7 @@ from keyserver_sim import KeyServerSim, Room
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from harbor import app, eicp, kiosk, winusb                                       # noqa: E402
+from harbor import app, eicp, kiosk, kstest, winusb                                       # noqa: E402
 from harbor.catalog import Catalog, same_game                        # noqa: E402
 from harbor.config import Config, ConfigError, load_games           # noqa: E402
 from harbor.hardware import HardwareError                           # noqa: E402
@@ -721,6 +721,103 @@ def test_the_key_server_refuses_to_start(tmp_path, sim, rid, status):
     wait_for(lambda: status in hub.keyserver.status)
     sim.refuse = {24: 6}                    # an old firmware without discovery is fine
     wait_for(lambda: hub.keyserver.status.startswith("connected"))
+
+
+# ---------------------------------------------------------------- the key server test page
+@pytest.fixture
+def tester(tv):
+    assert tv.tester.do({"do": "start"}) is None
+    yield tv.tester
+    tv.tester._stop()
+
+
+def test_keys_only_go_to_the_test_page(sim, tv, tester):
+    for code in (A, 0x80 | A, X, MENU):
+        sim.press(1001, code)
+    wait_for(lambda: len(tester.state()["keys"]) == 4)
+    keys = tester.state()["keys"]
+    assert [(k["terminal"], k["code"], k["key"], k["held"]) for k in keys] == [
+        (1, A, "a", False), (1, A, "a", True), (1, X, None, False), (1, MENU, "menu", False)]
+    assert [s.state for s in tv.screens] == ["browse"] * 2 and "tested" in tv.press({"screen": 1, "key": "a"})
+    tester.do({"do": "button", "name": "A", "event": keys[0]["number"]})
+    tester.do({"do": "button", "name": "B", "event": keys[0]["number"]})
+    tester.do({"do": "button", "name": "Cross up", "event": None})
+    tester.do({"do": "button", "name": "Z", "event": None})
+    assert {n: b["right"] for n, b in tester.buttons.items()} == {"A": True, "B": False, "Cross up": False, "Z": True}
+    tester.do({"do": "stop"})
+    time.sleep(1.1)
+    sim.press(1001, A)
+    wait_for(lambda: tv.screens[0].state == "info")
+
+
+def test_channels_and_controllers_by_hand(sim, tv, tester):
+    assert tester.do({"do": "tune", "terminal": 1, "channel": 40, "gamecube": 3}) is None
+    assert (sim.rooms[1001].channel, sim.rooms[1001].slot) == (40, (5, 0)) and sim.routes == {5: 0}
+    assert tester.do({"do": "tune", "terminal": 1, "channel": 41, "program": 7}) is None
+    assert (sim.rooms[1001].channel, sim.rooms[1001].program) == (41, 7) and sim.routes == {}
+    assert tester.state()["keep"] == [("Screen 1", ["gamecube_channel = 40", "gamecube_slot = 3", "menu_channel = 41", "menu_program = 7"])]
+    sim.rooms[70000].channel = 5
+    assert tester.do({"do": "status", "terminal": 2}) is None and "channel 5" in tester.state()["tvs"][1]["tv"]
+    sim.rooms[70000].deaf = True
+    assert "can't read" in tester.do({"do": "status", "terminal": 2})
+    tester.do({"do": "stop"})               # everything is as before
+    wait_for(lambda: (sim.rooms[1001].channel, sim.rooms[1001].program) == (11, 0))
+
+
+@pytest.mark.parametrize("message", [
+    {}, {"do": "x"}, {"do": "tune"}, {"do": "tune", "terminal": 1, "channel": "4"}, {"do": "tune", "terminal": 1, "channel": 256},
+    {"do": "tune", "terminal": 9, "channel": 4}, {"do": "tune", "terminal": 1, "channel": 4, "gamecube": 4}, {"do": "status", "terminal": [1]},
+    {"do": "address", "terminal": 1, "address": 0}, {"do": "address", "terminal": 1, "address": 70000}, {"do": "button", "name": "Q"},
+    {"do": "start", "terminal": 1, "x": 2, "on": 1} | {"do": "status"}])
+def test_wrong_requests_to_the_test_page(tester, message):
+    assert tester.do(message)
+
+
+def test_a_tv_gets_its_screen_by_hand(tmp_path, sim):
+    hub = make_key_server_hub(tmp_path, sim.port, address=0)
+    wait_for(lambda: sim.rooms[70000].channel == 73)
+    hub.tester.do({"do": "start"})
+    sim.discover(1001)
+    wait_for(lambda: hub.tester.state()["found"] == [1001])
+    assert "no address" in hub.tester.do({"do": "status", "terminal": 1})
+    assert hub.tester.do({"do": "address", "terminal": 1, "address": 1001}) is None
+    wait_for(lambda: sim.table == {1: 1001, 2: 70000} and hub.keyserver.status.startswith("connected"))
+    assert hub.tester.do({"do": "tune", "terminal": 1, "channel": 11}) is None and sim.rooms[1001].channel == 11
+    assert hub.tester.state()["keep"] == [("Screen 1", ["address = 1001"])]
+    hub.tester._stop()
+
+
+def test_the_test_ends_when_the_page_is_closed(tv, monkeypatch):
+    monkeypatch.setattr(kstest, "KEEP_SECONDS", 0.3)
+    tv.tester.do({"do": "start"})
+    wait_for(lambda: not tv.tester.on)
+    assert not tv.keyserver.testing
+
+
+def test_no_test_during_a_game(sim, tv):
+    sim.press(1001, A)
+    sim.press(1001, A)
+    wait_for(lambda: tv.screens[0].state in ("loading", "playing"))
+    assert "Screen 1" in tv.tester.do({"do": "start"}) and not tv.tester.on
+
+
+def test_the_report(sim, tv, tester):
+    sim.press(1001, X)
+    tester.do({"do": "network"})
+    tester.do({"do": "tune", "terminal": 1, "channel": 40, "gamecube": 0})
+    wait_for(lambda: tester.state()["keys"])
+    text = tester.report()
+    for part in ("connected, firmware 1.10.0", "ok      The key server answers", "keys     < RR_KEYS", "RW_TV_CONTROL    01 00 01 00 2b 28 02 00",
+                 "gamecube_channel = 40", "RC_REGISTER_GT2  02 00 01 11 70 00"):
+        assert part in text
+    assert text.count("> RC_REGISTER_GT2") == 2
+
+
+def test_test_page_without_a_key_server(tmp_path):
+    hub = app.build(make_config(tmp_path, ('"10.20.1.128"', '"127.0.0.1"'), ("51511", "9")), load_games(), demo=True)
+    state = hub.tester.state()
+    assert not state["driver"] and "eicp" in hub.tester.do({"do": "start"}) and hub.tester.do({"do": "network"}) is None
+    assert hub.tester.state()["network"][0][0] is False and "driver log" in hub.tester.report()
 
 
 # ---------------------------------------------------------------- settings and monitors

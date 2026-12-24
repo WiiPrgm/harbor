@@ -37,6 +37,20 @@ iframe:focus{outline:3px solid #5b55a8}
 h3{font-size:15px;margin:0 0 4px} table{width:100%;border-collapse:collapse;font-size:15px}
 th{text-align:left;font-weight:600;color:var(--muted)} th,td{padding:5px 14px 5px 0;border-bottom:1px solid var(--line);vertical-align:top}
 td.n,th.n{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums} #last td:first-child{white-space:nowrap}
+/* key server test */
+.back{margin:0 0 6px} a{color:inherit} .lead{margin:0 0 16px;color:var(--muted)} .hint{color:var(--muted)} .bar.left{justify-content:flex-start}
+code{font-family:var(--f-mono);font-size:.92em} .plain.main{background:#5b55a8;border-color:#5b55a8;color:#fff} .plain.main:hover{background:#4b4694}
+.plain:disabled{opacity:.5;cursor:default} .plain.small{padding:4px 10px;margin:0 6px 4px 0}
+#test[hidden],[hidden]{display:none!important} #test{margin:18px 0} .scroll{overflow:auto} .scroll.tall{max-height:640px} #tvs td,#tune td,#buttons td,#keys td{vertical-align:middle}
+.checks{list-style:none;padding:0!important} .checks li::before{display:inline-block;width:1.6em;font-weight:700} .checks .ok::before{content:"✓";color:var(--gcA)} .checks .bad::before{content:"✕";color:var(--gcB)}
+input,select{font:15px var(--f-ui);color:var(--fg);background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px 8px} input[type=number]{width:6.5em}
+.tables.even{grid-template-columns:1fr 1fr} @media (max-width:900px){.tables.even{grid-template-columns:1fr}} .tables.even>div{max-height:none} .tables.even>div+div table{min-width:0}
+.ask{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px} #ask{font-weight:700;font-size:24px;min-width:9em}
+tr.now td{background:#5b55a8;color:#fff} tr.now td:first-child{padding-left:10px;border-radius:6px 0 0 6px} tr.ok td:last-child::after{content:"  ✓";color:var(--gcA);font-weight:700}
+tr.bad td:last-child::after{content:"  ✕";color:var(--gcB);font-weight:700}
+.lines{font:13px/1.5 var(--f-mono);margin:12px 0 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.boxed{background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:10px 14px;margin:0 0 14px}
+#error{position:sticky;bottom:14px;background:#7a1f19;color:#fff;border-radius:10px;padding:12px 16px;margin:14px 0 0}
 .keys{color:var(--muted);margin:12px 0}
 kbd{font-family:var(--f-mono);font-size:13px;background:var(--card);border:1px solid var(--line);border-bottom-width:2px;border-radius:5px;padding:0 6px}
 #log{font:13px/1.5 var(--f-mono);margin:0;height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere}

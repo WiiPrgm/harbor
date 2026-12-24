@@ -12,6 +12,7 @@ import socket
 import struct
 import threading
 import time
+from collections import deque
 from enum import IntEnum
 
 from .hardware import HardwareError, polling_slot
@@ -77,6 +78,7 @@ SOURCES = {
     10: ("LRC310x remote", _REMOTE), 11: ("pendant", _REMOTE), 12: ("LRC3200 remote", _REMOTE),
     13: ("LRC4000 remote", _REMOTE), 14: ("LRC4000 keyboard", {})}
 INVALID_SOURCE = 0xFF
+MODES = {1: "TV", INTERACTIVE: "interactive"}
 
 
 class Refused(HardwareError):
@@ -96,10 +98,30 @@ def frame(request, seq, args):
     return head + struct.pack("<H", checksum(head + b"\0\0" + args)) + args
 
 
+class Trace:
+    """The last messages, for the report of the test page. The regular looks at the key server's state are left out as long as it
+    stays the same, and so are the empty places in the polling table."""
+
+    def __init__(self):
+        self.lines, self.state = deque(maxlen=5000), None
+
+    def add(self, name, arrow, request, data):
+        if request == Rid.RC_ICP_STATUS:
+            if arrow == ">" or data == self.state:
+                return
+            self.state = data
+        if request == Rid.RC_REGISTER_GT2 and (arrow == "<" and not any(data) or arrow == ">" and not any(data[2:])):
+            return
+        now = time.time()
+        self.lines.append("%s.%03d %-8s %s %-16s %s" % (time.strftime("%H:%M:%S", time.localtime(now)), now % 1 * 1000, name, arrow,
+                                                        getattr(request, "name", request), data.hex(" ")))
+
+
 class Link:
     """One connection. The commands and the two streams of events each have their own, as on LodgeNet's server."""
 
-    def __init__(self, host, port):
+    def __init__(self, host, port, name, trace):
+        self.name, self.trace = name, trace
         self.sock = socket.create_connection((host, port), TIMEOUT)     # the time limit stays for reading and writing
         self.sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
         self.seq = 0
@@ -121,6 +143,7 @@ class Link:
 
     def send(self, request, args=b""):
         self.seq = self.seq % 0xFFFF + 1
+        self.trace.add(self.name, ">", request, args)
         self.sock.sendall(frame(request, self.seq, args))
 
     def receive(self, request, size=0):
@@ -128,6 +151,7 @@ class Link:
         head = self._read(8)
         length, seq, got, check = struct.unpack("<HHHH", head)
         args = self._read(length)
+        self.trace.add(self.name, "<", request if got == request else got, args)
         if checksum(head[:6] + b"\0\0" + args) != check:
             raise ConnectionError("wrong checksum in a reply")
         if (got, seq) != (request, self.seq) or length < 4:
@@ -153,6 +177,7 @@ class Terminal:
         self.game_slot = polling_slot(screen.gamecube_slot)
         self.route = None                   # polling slot of the GameCube that has the controller
         self.tuned = None                   # (channel, route)
+        self.seen = ""                      # what the TV said about itself last
         self.entry = None                   # the last key that took the terminal out of TV or game mode, with its time
         self.menu_time = 0
         self.lock = threading.RLock()       # held while the TV is tuned, so that two changes can't mix
@@ -169,6 +194,10 @@ class KeyServer:
         self.polled = None                  # highest polling slot the key server was told about
         self.lock = threading.RLock()       # one command at a time
         self.reported = set()
+        self.wake = threading.Event()       # ends the wait before the next try
+        self.trace, self.found = Trace(), set()             # for the test page, like the next three
+        self.events, self.count = deque(maxlen=200), 0
+        self.testing = False                # True: keys aren't passed on
 
     def start(self, on_key):
         self.on_key = on_key
@@ -208,6 +237,20 @@ class KeyServer:
             if self.commands or t.route:                # the menu can wait for the connection, a game can't
                 self._tune(t)
 
+    # ---- what the test page asks for
+    def tv_status(self, t):
+        self._tv_status(t)
+
+    def set_address(self, t, address):
+        """Use another TV for a screen. The polling table can only be filled at the start, so the connection is made again."""
+        t.address = address
+        self.failure = "it starts again with a new address"
+        with self.lock:
+            if self.commands:
+                self.commands = None
+                self.stream.sock.shutdown(socket.SHUT_RDWR)
+        self.wake.set()
+
     # ---- commands
     def _send(self, request, args=b"", size=0):
         with self.lock:
@@ -238,6 +281,8 @@ class KeyServer:
     def _tv_status(self, t):
         """(channel, program, command group)"""
         data = self._send(Rid.RR_TV_STATUS, struct.pack("<H", t.number), 16)
+        program = data[2] | data[3] << 8
+        t.seen = "%s mode, channel %d%s" % (MODES.get(data[0], data[0]), data[1], " program %d" % program if program else "")
         return data[1], data[2] | data[3] << 8, data[9]
 
     def _tune(self, t):
@@ -281,12 +326,13 @@ class KeyServer:
                 if status != self.status:   # once, not for every try
                     self.status = status
                     self.log("KSR  %s. Trying again every %d seconds" % (status, RETRY_SECONDS))
-            time.sleep(RETRY_SECONDS)
+            self.wake.wait(RETRY_SECONDS)
+            self.wake.clear()
 
     def _session(self):
         self.failure = None
-        with Link(self.host, self.port) as commands, Link(self.host, self.port) as keys, \
-                Link(self.host, self.port) as updates:
+        with Link(self.host, self.port, "commands", self.trace) as commands, Link(self.host, self.port, "keys", self.trace) as keys, \
+                Link(self.host, self.port, "updates", self.trace) as updates:
             firmware = self._bring_up(commands, keys, updates)
             with self.lock:
                 self.commands, self.stream, self.polled = commands, keys, None
@@ -389,6 +435,7 @@ class KeyServer:
             return
         number, source, code = struct.unpack_from("<HBB", data)
         t = self.terminals.get(number)
+        self._keep(data, t)
         if not t:
             return
         # MENU takes the terminal out of a game or a TV channel. That comes as an "entry" with its time, which stays in all
@@ -398,7 +445,7 @@ class KeyServer:
             t.entry = entry
             if entry[0] == MENU_PRESSED:
                 self._menu(t)
-        if code & 0x80:                     # held
+        if code & 0x80 or self.testing:     # bit 7: held
             return
         name, keys = SOURCES.get(source, ("unknown", {}))
         key = keys.get(code)
@@ -412,15 +459,27 @@ class KeyServer:
     def _menu(self, t):
         """One press can come both as an entry and as a key. Taken as two, it would open the question and close it again."""
         now = time.monotonic()
-        if now - t.menu_time > 1:
+        if now - t.menu_time > 1 and not self.testing:
             self.on_key(t.number, "menu")
         t.menu_time = now
+
+    def _keep(self, data, t):
+        """Remember an event for the test page."""
+        number, source, code = struct.unpack_from("<HBB", data)
+        device, keys = SOURCES.get(source, ("unknown", {}))
+        menu = data[9] == MENU_PRESSED and t is not None and t.entry != (data[9], data[11:15])
+        self.count += 1
+        self.events.append({
+            "number": self.count, "time": time.strftime("%H:%M:%S"), "terminal": number, "source": source, "device": device,
+            "code": code & 0x7F, "held": bool(code & 0x80) and not menu, "key": "menu" if menu else keys.get(code & 0x7F),
+            "raw": data.hex(" ")})
 
     def _update(self, flags, data):
         if flags & 3 != 1 or len(data) < 10:
             return
         number, what = struct.unpack_from("<HB", data)
         if what == DISCOVERED:
+            self.found.add(int.from_bytes(data[4:7], "big"))
             self._report("found a TV with the address %d. To use it, put that in harbor.toml"
                          % int.from_bytes(data[4:7], "big"))
         elif what == LOST and number in self.terminals:

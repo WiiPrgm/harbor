@@ -100,5 +100,5 @@ the game and clears the route. So MENU should reach harbor too. Only a real term
 
 ## Not known yet
 - Whether a GameCube controller sends the same codes as the "game controller" in the table, whose names are those of an N64
-  controller. harbor logs every code it has no use for.
+  controller. The test page (`/keyserver`) shows the code of every button.
 - What `sendutoo` is for. It broadcast two writes to the terminals' memory every minute. harbor doesn't send it.

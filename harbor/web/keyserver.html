@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>harbor key server test</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/web/fonts.css">
+<link rel="stylesheet" href="/web/control.css">
+</head>
+<body>
+<div class="wrap">
+  <p class="back"><a href="/">← harbor</a></p>
+  <h1>Key server test</h1>
+  <p class="lead">For the first time with a real key server, or when something doesn't work. Go from top to bottom, then save the report.</p>
+
+  <section class="card"><h2>1 · Connection</h2>
+    <p id="status"></p>
+    <ul id="network" class="checks" hidden></ul>
+    <p id="setup" hidden>harbor only writes down what it would send. To use the key server, set <code>driver = "eicp"</code> under
+      <code>[keyserver]</code> in <code>harbor.toml</code> and start harbor again.</p>
+    <div class="bar left"><button class="plain" data-do="network">Check the network</button>
+      <button class="plain main" id="toggle"></button></div>
+    <p class="hint" id="onoff"></p>
+  </section>
+
+  <div id="test">
+  <section class="card"><h2>2 · TVs</h2>
+    <p class="hint">The key server finds the TVs on the coax by itself. That can take a few minutes. Give each screen its TV.</p>
+    <div class="scroll"><table><thead><tr><th>Screen</th><th>Address</th><th>The TV says</th><th></th></tr></thead><tbody id="tvs"></tbody></table></div>
+    <p id="found"></p>
+  </section>
+
+  <section class="card"><h2>3 · Channels and controllers</h2>
+    <p class="hint">"The menu" does what harbor does for its menu: the TV changes to the channel and its controller sends every button to harbor. That is
+      needed for step 4. If you don't know the menu's channel yet, use the one the TV is on. A GameCube gets the controller itself.</p>
+    <div class="scroll"><table><thead><tr><th>Screen</th><th>Channel</th><th>Program</th><th>Controller to</th><th></th></tr></thead><tbody id="tune"></tbody></table></div>
+    <pre id="tried" class="lines" hidden></pre>
+  </section>
+
+  <section class="card"><h2>4 · Controller buttons</h2>
+    <div class="tables even">
+      <div>
+        <p class="hint">Press each button once when its name comes up.</p>
+        <div class="ask"><span id="ask">–</span><button class="plain" id="walk">Start</button><button class="plain" id="skip" hidden>It does nothing</button></div>
+        <div class="scroll"><table><thead><tr><th>Button</th><th>Code</th><th>harbor reads it as</th></tr></thead><tbody id="buttons"></tbody></table></div>
+      </div>
+      <div><p class="hint">Everything that arrives, the latest first.</p>
+        <div class="scroll tall"><table><thead><tr><th>Time</th><th>Screen</th><th>From</th><th>Code</th><th>Read as</th></tr></thead><tbody id="keys"></tbody></table></div></div>
+    </div>
+  </section>
+  </div>
+
+  <section class="card"><h2>5 · Report</h2>
+    <div id="keep" hidden><p>These settings worked, but they aren't in <code>harbor.toml</code> yet. Change them there, in the block of their screen, and start
+      harbor again.</p><pre id="lines" class="lines boxed"></pre></div>
+    <p>The report has everything on this page and every message that was sent and received.</p>
+    <a class="plain" href="/keyserver-report.txt">Save the report</a></section>
+  <p id="error" role="alert" hidden></p>
+</div>
+<script src="/web/keyserver.js"></script>
+</body>
+</html>
