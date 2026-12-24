@@ -31,6 +31,14 @@ class LogGameCube:
     def stop(self, slot):
         self.log("GC   StopGame on GameCube %d (not sent)" % slot)
 
+    def pause(self, slot):
+        """The unit presses START for the guest and then ignores the guest's controller."""
+        self.log("GC   HaltGame on GameCube %d (not sent)" % slot)
+
+    def resume(self, slot):
+        """It presses START again and lets the controller through."""
+        self.log("GC   ResumeGame on GameCube %d (not sent)" % slot)
+
 
 class LogKeyServer:
     """Keys then only come in over HTTP (POST /api/key) and from the control page."""

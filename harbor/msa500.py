@@ -75,8 +75,8 @@ class Msa500:
 
     def _send(self, request, value=0, index=0):
         """Send a command and return its status. After a USB error the unit is opened again and the command sent once
-        more: launching a bank or stopping a slot twice does no harm."""
-        for attempt in (1, 2):
+        more: launching a bank or stopping a slot twice does no harm. Pausing twice does: it presses START twice."""
+        for attempt in (1, 2) if request not in (0x06, 0x07) else (2,):
             try:
                 if self.dev is None:
                     self._connect()
@@ -119,3 +119,9 @@ class Msa500:
 
     def stop(self, slot):
         self._command("StopGame on GameCube %d" % slot, 0x05, 0, slot, STOP)
+
+    def pause(self, slot):
+        self._command("HaltGame on GameCube %d" % slot, 0x06, 0, slot, STOP)
+
+    def resume(self, slot):
+        self._command("ResumeGame on GameCube %d" % slot, 0x07, 0, slot, STOP)

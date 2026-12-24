@@ -2,11 +2,15 @@
 the hardware doesn't hold up the other.
 
     browse --A--> info --A--> loading --countdown--> playing --MENU--> quit --A--> browse
-                                 |                      ^               |
-                                 +--> error             +------B--------+
+                                 |                    ^ ^ |             |
+                                 +--> error           | | +--time up--> timeup --B--> browse
+                                                      | +------B--------|--------+
+                                                      +--------A--------+
 
-The TV shows the GameCube's channel only while the state is "playing", otherwise harbor's own picture.
+The TV shows the GameCube's channel only while the state is "playing", otherwise harbor's own picture. Outside "playing" a
+started game is paused and its play time doesn't count.
 """
+import math
 import queue
 import threading
 import time
@@ -15,17 +19,21 @@ from .hardware import HardwareError
 
 KEYS = ("up", "down", "left", "right", "a", "b", "menu")
 PER_PAGE = 6
+ANSWER_SECONDS = 300                        # how long "time is up" waits for an answer before the game is stopped
 
 
 class Screen(threading.Thread):
-    def __init__(self, number, config, games, gamecube, keyserver, boot_seconds, log, changed):
+    def __init__(self, number, config, games, gamecube, keyserver, boot_seconds, play_minutes, log, changed):
         super().__init__(daemon=True, name="screen %d" % number)
         self.number, self.config, self.games = number, config, games
         self.gamecube, self.keyserver, self.boot_seconds = gamecube, keyserver, boot_seconds
         self.changed = changed              # called after every change
         self._log = log
         self.state, self.selected, self.left = "browse", 0, 0
-        self.next_tick = None               # time of the next countdown step
+        self.play_seconds = play_minutes * 60       # 0 = no limit
+        self.time_left, self.clock = 0, None        # seconds of play time left when the clock last stopped / started when
+        self.paused = False
+        self.next_tick = None               # when tick() is due
         self.keys = queue.Queue()
 
     # ---- thread
@@ -45,7 +53,7 @@ class Screen(threading.Thread):
 
     def snapshot(self):
         return {"number": self.number, "name": self.config.name, "state": self.state, "selected": self.selected,
-                "left": self.left, "boot": self.boot_seconds}
+                "left": self.left, "boot": self.boot_seconds, "minutes": self.minutes_left()}
 
     # ---- helpers
     @property
@@ -82,8 +90,46 @@ class Screen(threading.Thread):
             except HardwareError as e:
                 self.log("ERROR %s" % e)
 
+    # ---- pause and play time
+    def minutes_left(self):
+        """Play time left in minutes, rounded up. None = there is no limit."""
+        if not self.play_seconds:
+            return None
+        used = 0 if self.clock is None else time.monotonic() - self.clock
+        return math.ceil(max(0, self.time_left - used) / 60)
+
+    def _start_clock(self):
+        if self.play_seconds:
+            self.clock = time.monotonic()
+            self.next_tick = self.clock + (self.time_left % 60 or 60)       # when a minute is over
+
+    def _stop_clock(self):
+        if self.clock is not None:
+            self.time_left = max(0, self.time_left - (time.monotonic() - self.clock))
+        self.clock = self.next_tick = None
+
+    def _pause(self):
+        self.gamecube.pause(self.config.gamecube_slot)
+        self.paused = True
+
+    def _interrupt(self):
+        """The game waits; the guest's controller and TV go back to the menu."""
+        self._stop_clock()
+        self._try(self._pause, lambda: self.keyserver.clear_route(self.config.terminal), self._tune_menu)
+
+    def _play(self):
+        """Show the game and count its time. A paused game goes on only now that the TV shows it. If pausing it had failed,
+        resuming it would pause it: both press START."""
+        self._tune_gamecube()
+        if self.paused:
+            self.gamecube.resume(self.config.gamecube_slot)
+            self.paused = False
+        self._start_clock()
+        self._show("playing")
+
     def _stop_game(self):
-        self.next_tick = None
+        self._stop_clock()
+        self.paused = False
         self._try(lambda: self.gamecube.stop(self.config.gamecube_slot),
                   lambda: self.keyserver.clear_route(self.config.terminal), self._tune_menu)
 
@@ -93,7 +139,7 @@ class Screen(threading.Thread):
 
     # ---- starting a game
     def _start_game(self):
-        self.left = self.boot_seconds
+        self.left, self.time_left = self.boot_seconds, self.play_seconds
         self._show("loading")
         self.log("starting %s (bank %d)" % (self.game.title, self.game.bank))
         try:
@@ -110,6 +156,9 @@ class Screen(threading.Thread):
         self._show("error")
 
     def tick(self):
+        getattr(self, "_tick_" + self.state)()
+
+    def _tick_loading(self):
         """One second of the countdown has passed."""
         self.left -= 1
         self.next_tick += 1
@@ -118,11 +167,25 @@ class Screen(threading.Thread):
             return
         self.next_tick = None
         try:
-            self._tune_gamecube()
+            self._play()
         except HardwareError as e:
             self._failed(e)
-        else:
-            self._show("playing")
+
+    def _tick_playing(self):
+        """A minute of play time has passed."""
+        self._stop_clock()
+        if self.time_left >= 1:
+            self._start_clock()
+            self.changed()
+            return
+        self.log("the play time of %s is over" % self.game.title)
+        self._interrupt()
+        self.next_tick = time.monotonic() + ANSWER_SECONDS
+        self._show("timeup")
+
+    def _tick_timeup(self):
+        self.log("no answer for %d minutes" % (ANSWER_SECONDS // 60))
+        self._quit()
 
     # ---- keys
     def key(self, key):
@@ -163,25 +226,35 @@ class Screen(threading.Thread):
             self._show("info")
 
     def _key_playing(self, key):
-        if key != "menu":
-            return
-        # The controller must not reach the game while the question is up
-        self._try(lambda: self.keyserver.clear_route(self.config.terminal), self._tune_menu)
-        self._show("quit")
+        if key == "menu":
+            self._interrupt()
+            self._show("quit")
+
+    def _quit(self):
+        self.log("quitting %s" % self.game.title)
+        self._stop_game()
+        self._show("browse")
+
+    def _go_on(self):
+        try:
+            self._route()
+            self._play()
+        except HardwareError as e:
+            self._failed(e)
 
     def _key_quit(self, key):
         if key == "a":
-            self.log("quitting %s" % self.game.title)
-            self._stop_game()
-            self._show("browse")
+            self._quit()
         elif key in ("b", "menu"):
-            try:
-                self._route()
-                self._tune_gamecube()
-            except HardwareError as e:
-                self._failed(e)
-            else:
-                self._show("playing")
+            self._go_on()
+
+    def _key_timeup(self, key):             # MENU does nothing here: it could cost the guest the game's progress
+        if key == "a":
+            self.log("another %d minutes of %s" % (self.play_seconds // 60, self.game.title))
+            self.time_left = self.play_seconds
+            self._go_on()
+        elif key == "b":
+            self._quit()
 
     def _key_error(self, key):
         if key in ("a", "b", "menu"):

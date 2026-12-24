@@ -17,6 +17,7 @@ from harbor import app, eicp, kiosk, winusb                                     
 from harbor.config import Config, ConfigError, load_games           # noqa: E402
 from harbor.hardware import HardwareError                           # noqa: E402
 from harbor.msa500 import Msa500                                    # noqa: E402
+from harbor import screen as screen_module                         # noqa: E402
 from harbor.screen import Screen                                    # noqa: E402
 from harbor.server import make_server                               # noqa: E402
 
@@ -60,7 +61,7 @@ def hw():
 @pytest.fixture
 def screen(tmp_path, hw):
     config = make_config(tmp_path)
-    return Screen(1, config.screens[0], load_games(), hw, hw, 3, lambda text: None, lambda: None)
+    return Screen(1, config.screens[0], load_games(), hw, hw, 3, 0, lambda text: None, lambda: None)
 
 
 def press(screen, *keys):
@@ -96,9 +97,9 @@ def test_a_whole_game(screen, hw):
     press(screen, "up", "a", "b")           # these belong to the game now
     assert screen.state == "playing" and not hw.take()
     press(screen, "menu")
-    assert screen.state == "quit" and hw.take() == [("clear_route", 1), ("tune", 1, 11)]
+    assert screen.state == "quit" and hw.take() == [("pause", 0), ("clear_route", 1), ("tune", 1, 11)]
     press(screen, "b")
-    assert screen.state == "playing" and hw.take() == [("route_keys", 1, 0), ("tune", 1, 21)]
+    assert screen.state == "playing" and hw.take() == [("route_keys", 1, 0), ("tune", 1, 21), ("resume", 0)]
     press(screen, "menu", "a")
     assert screen.state == "browse" and hw.take()[-3:] == STOPPED and screen.selected == 1
 
@@ -128,15 +129,120 @@ def test_menu_brings_the_menu_back_on_a_tv_that_shows_something_else(screen, hw)
     assert screen.state == "browse" and hw.take() == [("tune", 1, 11)]
 
 
+def test_a_game_that_was_not_paused_is_not_resumed(screen, hw):     # resuming presses START, so it would pause it
+    press(screen, "a", "a")
+    screen.tick(), screen.tick(), screen.tick()
+    hw.broken = {"pause"}
+    press(screen, "menu")
+    assert screen.state == "quit" and hw.take()[-2:] == [("clear_route", 1), ("tune", 1, 11)]
+    press(screen, "b")
+    assert screen.state == "playing" and hw.take() == [("route_keys", 1, 0), ("tune", 1, 21)]
+    hw.broken = set()
+    press(screen, "menu", "a", "a", "a")    # the next game starts without a pause left over
+    hw.take()
+    screen.tick(), screen.tick(), screen.tick()
+    assert screen.state == "playing" and hw.take() == [("tune", 1, 21)]
+
+
+# ---------------------------------------------------------------- play time
+class Clock:
+    now = 1000.0
+
+    def monotonic(self):
+        return self.now
+
+    def run(self, screen, seconds):
+        """Let time pass; tick() comes whenever it is due, as in Screen.run()."""
+        end = self.now + seconds
+        while screen.next_tick is not None and screen.next_tick <= end:
+            self.now = max(self.now, screen.next_tick)
+            screen.tick()
+        self.now = end
+
+
+@pytest.fixture
+def timed(tmp_path, hw, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(screen_module, "time", clock)
+    s = Screen(1, make_config(tmp_path).screens[0], load_games(), hw, hw, 3, 5, lambda text: None, lambda: None)
+    press(s, "a", "a")
+    clock.run(s, 3)
+    assert s.state == "playing" and s.minutes_left() == 5
+    hw.take()
+    return s, clock
+
+
+def test_time_is_up_and_the_guest_plays_on(timed, hw):
+    s, clock = timed
+    clock.run(s, 61)
+    assert s.minutes_left() == 4 and not hw.take()
+    clock.run(s, 238)
+    assert s.state == "playing" and s.minutes_left() == 1
+    clock.run(s, 1.5)
+    assert s.state == "timeup" and hw.take() == [("pause", 0), ("clear_route", 1), ("tune", 1, 11)]
+    press(s, "menu", "up")
+    assert s.state == "timeup" and not hw.take()
+    press(s, "a")
+    assert s.state == "playing" and s.minutes_left() == 5
+    assert hw.take() == [("route_keys", 1, 0), ("tune", 1, 21), ("resume", 0)]
+    clock.run(s, 301)
+    assert s.state == "timeup"
+    press(s, "b")
+    assert s.state == "browse" and hw.take()[-3:] == STOPPED and s.next_tick is None
+
+
+def test_time_stands_still_while_paused(timed, hw):
+    s, clock = timed
+    clock.run(s, 90)
+    press(s, "menu")
+    clock.run(s, 3600)
+    assert s.state == "quit" and s.minutes_left() == 4
+    press(s, "b")
+    clock.run(s, 209)
+    assert s.state == "playing"
+    clock.run(s, 2)
+    assert s.state == "timeup"
+
+
+def test_no_answer_when_time_is_up(timed, hw):
+    s, clock = timed
+    clock.run(s, 301 + 298)
+    assert s.state == "timeup"
+    hw.take()
+    clock.run(s, 3)
+    assert s.state == "browse" and hw.take() == STOPPED
+
+
+def test_the_next_game_gets_the_full_time(timed):
+    s, clock = timed
+    clock.run(s, 200)
+    press(s, "menu", "a", "a", "a")
+    clock.run(s, 3)
+    assert s.state == "playing" and s.minutes_left() == 5
+
+
+def test_no_limit(screen):
+    press(screen, "a", "a")
+    screen.tick(), screen.tick(), screen.tick()
+    assert screen.state == "playing" and screen.next_tick is None and screen.minutes_left() is None
+
+
+def test_play_time_text(tmp_path):
+    hub = app.build(make_config(tmp_path, ("play_minutes = 60", "play_minutes = 90")), load_games(), demo=True)
+    assert hub.menu()["play_time"] == "90 minutes of play time for"
+    old = make_config(tmp_path, ("play_minutes = 60", "#"), ("{minutes} minutes", "60 minutes"))        # before 0.4.0
+    assert old.menu["play_minutes"] == 60
+
+
 def test_everything_broken_still_works_as_a_menu(screen, hw):
-    hw.broken = {"launch", "stop", "route_keys", "clear_route", "tune"}
+    hw.broken = {"launch", "stop", "route_keys", "clear_route", "tune", "pause", "resume"}
     screen.reset()
     press(screen, "a", "a", "a", "b", "down")
     assert screen.state == "browse" and screen.selected == 1
 
 
 def test_channel_0_is_not_sent(tmp_path, hw):
-    s = Screen(2, make_config(tmp_path).screens[1], load_games(), hw, hw, 1, lambda text: None, lambda: None)
+    s = Screen(2, make_config(tmp_path).screens[1], load_games(), hw, hw, 1, 0, lambda text: None, lambda: None)
     press(s, "a", "a")
     s.tick()
     press(s, "menu", "a")
@@ -194,6 +300,23 @@ def test_unit_was_restarted():
 def test_unit_errors(replies, text):
     with pytest.raises(HardwareError, match=text):
         make_unit(FakeDevice(replies)).launch(12, 0)
+
+
+def test_pause_and_resume():
+    d = FakeDevice({0x06: 0, 0x07: 0})
+    unit = make_unit(d)
+    unit.pause(1)
+    unit.resume(1)
+    assert d.sent[-2:] == [(0x06, 0, 1), (0x07, 0, 1)]
+
+
+def test_pause_is_never_sent_twice():       # that would press START twice
+    d = FakeDevice({0x04: 0})
+    unit = make_unit(d, FakeDevice({0x06: 0}))
+    unit.launch(12, 0)
+    d.unplugged = True
+    with pytest.raises(HardwareError, match="USB error"):
+        unit.pause(0)
 
 
 def test_only_the_bootloader():
@@ -528,6 +651,7 @@ def test_the_key_server_refuses_to_start(tmp_path, sim, rid, status):
 # ---------------------------------------------------------------- settings and monitors
 @pytest.mark.parametrize("old, new, text", [
     ("port = 8080", 'port = "x"', "port in"), ("terminal = 2", "terminal = 1", "same terminal"),
+    ("play_minutes = 60", "play_minutes = 0", "no limit"), ("play_minutes = 60", "play_minutes = -1", "0 to 1440"),
     ("gamecube_slot = 1", "gamecube_slot = 4", "0 to 3"), ("monitor = 2", "monitr = 2", "no monitor"),
     ("[menu]", "[menus]", "no \\[menu\\]"), ("[server]", "[server", "harbor.toml"),
     ("menu_channel = 11", "menu_channel = 256", "0 to 255"), ("terminal = 2", "terminal = 0", "1 to 120")])

@@ -62,7 +62,13 @@ class Config:
         self.server = _section(data, "server", {"listen": str, "port": int})
         self.keyserver = _section(data, "keyserver", {"driver": str, "host": str, "port": int})
         self.gamecube = _section(data, "gamecube", {"driver": str, "unlock_key": list, "boot_seconds": int})
-        self.menu = _section(data, "menu", {"play_time": str, "price": str, "stretch": bool})
+        self.menu = _section(data, "menu", {"play_time": str, "play_minutes": int, "price": str, "stretch": bool},
+                             {"play_minutes": 60})
+        minutes = self.menu["play_minutes"]
+        if not 0 <= minutes <= 1440:
+            raise ConfigError("harbor.toml: play_minutes has to be 0 to 1440")
+        if not minutes and "{minutes}" in self.menu["play_time"]:
+            raise ConfigError("harbor.toml: play_time mentions {minutes}, but play_minutes = 0 means no limit. Change one of them")
         self.kiosk = _section(data, "kiosk", {"browser": str, "extra_flags": list})
         self.screens = []
         for i, block in enumerate(data.get("screen", []), 1):

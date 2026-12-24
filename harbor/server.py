@@ -66,7 +66,8 @@ class Hub:
             if f.stem.isdigit() and f.suffix.lower() in COVER_TYPES:
                 covers[int(f.stem)] = "/covers/" + f.name
         m = self.config.menu
-        return {"play_time": m["play_time"], "price": m["price"], "stretch": m["stretch"],
+        return {"play_time": m["play_time"].replace("{minutes}", str(m["play_minutes"])), "play_minutes": m["play_minutes"],
+                "price": m["price"], "stretch": m["stretch"],
                 "games": [{"title": g.title, "rating": g.rating, "rating_text": RATINGS[g.rating], "text": g.text,
                            "cover": covers.get(g.bank)} for g in self.games]}
 

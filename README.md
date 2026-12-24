@@ -34,6 +34,10 @@ harbor takes the place of LodgeNet's server (Marina):
 The first start copies `harbor.example.toml` to `harbor.toml`. Change that one: which terminal, GameCube, channels and monitor
 belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor afterwards.
 
+- **Play time:** `play_minutes`, counted only while the TV shows the game. Then the game is paused and the guest can play on for as
+  long again, or quit. After five minutes without an answer the game is stopped. 0 = no limit. Nothing is charged: the price is
+  only text.
+
 - **Games:** `games.json`. `bank` is the bank number on the unit. The descriptions were written for harbor, and the ratings are
   from memory: check them before guests see them.
 - **Box art:** put pictures in `covers/`, named after the bank: `12.jpg`.
@@ -48,6 +52,10 @@ belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor
       Type=Application
       Name=harbor
       Exec=python3 /home/pi/harbor/run.py
+
+## Pause
+The GameCube unit pauses a game by pressing START for the guest and then ignoring the controller. To resume, it presses START again. So a
+game that the guest has already paused goes on behind the question, and pauses again afterwards. LodgeNet's server had the same limit.
 
 ## Key server
 The eICP / KSR-300 is at 10.20.1.128, and harbor's machine has to be **10.20.1.1, mask 255.255.248.0**, on a network of its own.
@@ -82,8 +90,8 @@ Keys: `up down left right a b menu`. `"screen": 1` works instead of `"terminal"`
 | harbor starts | stop the slot | clear the route, tune to the menu |
 | Order | launch the bank on the slot | route the controller to the GameCube |
 | Countdown ends | | tune to the GameCube. From here on the keys go there |
-| MENU while playing | | clear the route, tune to the menu, which asks "Quit?" |
-| Keep playing | | route the keys, tune to the GameCube |
+| MENU while playing, or time is up | pause | clear the route, tune to the menu, which asks |
+| Keep playing | resume, once the TV shows the game | route the keys, tune to the GameCube |
 | Quit, cancel, or an error | stop the slot | clear the route, tune to the menu |
 | MENU in the menu, or while watching TV | | tune to the menu |
 

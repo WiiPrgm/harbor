@@ -37,7 +37,8 @@ def build(config, games, demo=False):
     """The hub with its screens and drivers, nothing started yet."""
     hub = Hub(config, games)
     hub.gamecube, hub.keyserver = make_gamecube(config, hub.log, demo), make_keyserver(config, hub.log, demo)
-    hub.screens = [Screen(i, s, games, hub.gamecube, hub.keyserver, config.gamecube["boot_seconds"], hub.log, hub.changed)
+    hub.screens = [Screen(i, s, games, hub.gamecube, hub.keyserver, config.gamecube["boot_seconds"],
+                          config.menu["play_minutes"], hub.log, hub.changed)
                    for i, s in enumerate(config.screens, 1)]
     return hub
 

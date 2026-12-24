@@ -4,7 +4,7 @@ const NUMBER = Number(location.pathname.slice(1)), PER_PAGE = 6;
 const HUES = [214, 262, 145, 24, 350, 190, 45, 300];
 // What is visible in each state: a popup lies over the order screen
 const LAYERS = {browse: ["browse"], info: ["info"], loading: ["info", "loading"], playing: ["playing"],
-                quit: ["info", "quit"], error: ["info", "error"]};
+                quit: ["info", "quit"], timeup: ["info", "timeup"], error: ["info", "error"]};
 const KEYS = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "a", a: "a", Escape: "b",
               Backspace: "b", b: "b", m: "menu"};
 const $ = id => document.getElementById(id);
@@ -56,6 +56,8 @@ function draw(s) {
   $("prevGame").classList.toggle("off", index === 0);
   $("nextGame").classList.toggle("off", index === menu.games.length - 1);
   for (const e of document.querySelectorAll(".game")) e.textContent = game.title;
+  $("timeleft").textContent = s.minutes === null ? "" : `, with ${s.minutes} minute${s.minutes === 1 ? "" : "s"} of play time left`;
+  $("again").textContent = `Another ${menu.play_minutes} minutes` + (menu.price ? `: ${menu.price}` : "") + ".";
   $("secs").textContent = s.left;
   $("bar").style.width = (s.boot - s.left) / s.boot * 100 + "%";
   $("stage").hidden = false;
