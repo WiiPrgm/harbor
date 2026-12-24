@@ -4,7 +4,7 @@ const NUMBER = Number(location.pathname.slice(1)), PER_PAGE = 6;
 const HUES = [214, 262, 145, 24, 350, 190, 45, 300];
 // What is visible in each state: a popup lies over the order screen
 const LAYERS = {browse: ["browse"], info: ["info"], loading: ["info", "loading"], playing: ["playing"],
-                quit: ["info", "quit"], timeup: ["info", "timeup"], error: ["info", "error"]};
+                attract: ["attract"], quit: ["info", "quit"], timeup: ["info", "timeup"], error: ["info", "error"]};
 const KEYS = {ArrowUp: "up", ArrowDown: "down", ArrowLeft: "left", ArrowRight: "right", Enter: "a", a: "a", Escape: "b",
               Backspace: "b", b: "b", m: "menu"};
 const $ = id => document.getElementById(id);
@@ -17,17 +17,35 @@ function element(tag, className, text) {
   return e;
 }
 
-function drawCovers(bank) {
+function paint(cover, bank) {
   const game = menu.games[bank];
-  for (const cover of document.querySelectorAll(".cover")) {
-    cover.classList.toggle("art", !!game.cover);
-    cover.style.backgroundImage = game.cover ? `url("${game.cover}")` : "";
-    cover.style.backgroundColor = game.cover ? "#000" : `hsl(${HUES[bank % HUES.length]} 52% 40%)`;
-    cover.querySelector(".ttl").textContent = game.title;
-    cover.querySelector(".esrb").classList.toggle("long", game.rating.length > 1);
-    cover.querySelector(".esrb b").textContent = game.rating;
-    cover.querySelector(".esrb span").textContent = game.rating_text;
-  }
+  cover.classList.toggle("art", !!game.cover);
+  cover.style.backgroundImage = game.cover ? `url("${game.cover}")` : "";
+  cover.style.backgroundColor = game.cover ? "#000" : `hsl(${HUES[bank % HUES.length]} 52% 40%)`;
+  cover.querySelector(".ttl").textContent = game.title;
+  cover.querySelector(".esrb").classList.toggle("long", game.rating.length > 1);
+  cover.querySelector(".esrb b").textContent = game.rating;
+  cover.querySelector(".esrb span").textContent = game.rating_text;
+}
+
+// The attract mode: each game gets a new layer that fades in over the last one, with the sides swapped, so that nothing burns in
+function show(bank) {
+  const stage = $("attract"), last = stage.lastElementChild, game = menu.games[bank];
+  if (last.dataset.bank === String(bank)) return;
+  const next = last.cloneNode(true), back = next.querySelector(".back");
+  next.dataset.bank = bank;
+  next.classList.toggle("swapped");
+  last.classList.add("leaving");
+  paint(next.querySelector(".cover"), bank);
+  back.classList.toggle("art", !!game.cover);
+  back.style.backgroundImage = game.cover ? `url("${game.cover}")` : "";
+  next.style.setProperty("--hue", HUES[bank % HUES.length]);
+  next.querySelector("h1").textContent = game.title;
+  next.querySelector(".rated").textContent = `${game.rating} · ${game.rating_text}`;
+  next.querySelector("p").textContent = game.text;
+  next.querySelector(".many").textContent = menu.shown.length;
+  stage.append(next);
+  while (stage.children.length > 2) stage.firstElementChild.remove();
 }
 
 function draw(s) {
@@ -37,7 +55,9 @@ function draw(s) {
   for (const scr of document.querySelectorAll(".scr")) scr.hidden = !layers.includes(scr.id);
   $("stage").hidden = false;
   if (!game) return;
-  drawCovers(s.game);
+  if (s.state === "attract") return show(s.game);
+  $("attract").lastElementChild.dataset.bank = "";
+  for (const cover of document.querySelectorAll(".scr:not(#attract) .cover")) paint(cover, s.game);
 
   $("rows").replaceChildren(...shown.slice(start, start + PER_PAGE).map((g, i) => {
     const row = element("div", start + i === index ? "prow sel" : "prow", "");

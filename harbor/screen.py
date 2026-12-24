@@ -7,13 +7,15 @@ the hardware doesn't hold up the other.
                                                       | +------B--------|--------+
                                                       +--------A--------+
 
-"error" also follows when the GameCube unit was restarted while a game was started.
+"error" also follows when the GameCube unit was restarted while a game was started. "attract" follows when nobody has pressed a key
+in browse, info or error for a while: it shows one game after the other. A key ends it.
 
 The TV shows the GameCube's channel only while the state is "playing", otherwise harbor's own picture. Outside "playing" a
 started game is paused and its play time doesn't count.
 """
 import math
 import queue
+import random
 import threading
 import time
 
@@ -24,11 +26,13 @@ KEYS = ("up", "down", "left", "right", "a", "b", "menu")
 LOST = "lost"                               # the GameCube unit was restarted, so the game is gone
 GAMES_CHANGED = "games changed"             # other games are in the menu now
 PER_PAGE = 6
+IDLE = ("browse", "info", "error")          # where a guest may have walked away
 ANSWER_SECONDS = 300                        # how long "time is up" waits for an answer before the game is stopped
 
 
 class Screen(threading.Thread):
-    def __init__(self, number, config, catalog, gamecube, keyserver, history, boot_seconds, play_minutes, log, changed):
+    def __init__(self, number, config, catalog, gamecube, keyserver, history, boot_seconds, play_minutes, log, changed,
+                 attract_minutes=0, attract_seconds=12):
         super().__init__(daemon=True, name="screen %d" % number)
         self.number, self.config, self.catalog = number, config, catalog
         self.gamecube, self.keyserver, self.boot_seconds = gamecube, keyserver, boot_seconds
@@ -39,6 +43,8 @@ class Screen(threading.Thread):
         self.game, self.selected = None, 0          # the highlighted or running one / where it is in the menu
         self._select(0)
         self.play_seconds = play_minutes * 60       # 0 = no limit
+        self.attract_after, self.attract_seconds = attract_minutes * 60, attract_seconds
+        self.to_show = []                           # banks that the attract mode hasn't shown yet
         self.time_left, self.clock = 0, None        # seconds of play time left when the clock last stopped / started when
         self.played, self.orders = 0, 0             # seconds played until then / how often play time was ordered
         self.paused = False
@@ -51,6 +57,7 @@ class Screen(threading.Thread):
 
     def run(self):
         self.reset()
+        self._wait_for_guest()
         while True:
             try:
                 key = self.keys.get(timeout=None if self.next_tick is None else
@@ -178,6 +185,35 @@ class Screen(threading.Thread):
 
     def tick(self):
         getattr(self, "_tick_" + self.state)()
+        self._wait_for_guest()
+
+    # ---- attract mode
+    def _wait_for_guest(self):
+        if self.state in IDLE and self.attract_after:
+            self.next_tick = time.monotonic() + self.attract_after
+
+    def _tick_attract(self):
+        """Show the next game: all of them in a random order, then again in another one."""
+        games = {g.bank: i for i, g in enumerate(self.games)}
+        self.to_show = [b for b in self.to_show if b in games]
+        if not games:
+            self._show("browse")            # it says that there are none
+            return
+        if not self.to_show:
+            self.to_show = random.sample(list(games), len(games))
+            if len(games) > 1 and self.to_show[-1] == self.game.bank:
+                self.to_show.reverse()
+        self._select(games[self.to_show.pop()])
+        self.next_tick = time.monotonic() + self.attract_seconds
+        self._show("attract")
+
+    _tick_browse = _tick_info = _tick_error = _tick_attract
+
+    def _key_attract(self, key):
+        self.next_tick = None
+        if key == "menu":
+            self._try(self._tune_menu)
+        self._show("info" if key == "a" else "browse")
 
     def _tick_loading(self):
         """One second of the countdown has passed."""
@@ -217,6 +253,8 @@ class Screen(threading.Thread):
             getattr(self, "_key_" + self.state)(key)
         elif self.state in ("loading", "playing", "quit", "timeup"):
             self._failed("the GameCube unit was restarted, %s is gone" % self.game.title, "the GameCube unit was restarted")
+        if key != GAMES_CHANGED:
+            self._wait_for_guest()
 
     def _find_again(self):
         """The list may have changed while the guest did something else. If the game is gone, take the one in its place."""

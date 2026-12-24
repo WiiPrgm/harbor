@@ -41,7 +41,8 @@ def build(config, games, demo=False, history_file=FILE):
     hub = Hub(config, games, history_file if real else ":memory:")
     hub.gamecube, hub.keyserver = make_gamecube(config, hub.log, demo), make_keyserver(config, hub.log, demo)
     hub.screens = [Screen(i, s, hub.catalog, hub.gamecube, hub.keyserver, hub.history,
-                          config.gamecube["boot_seconds"], config.menu["play_minutes"], hub.log, hub.changed)
+                          config.gamecube["boot_seconds"], config.menu["play_minutes"], hub.log, hub.changed,
+                          config.menu["attract_minutes"], config.menu["attract_seconds"])
                    for i, s in enumerate(config.screens, 1)]
     return hub
 

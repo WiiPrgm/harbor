@@ -46,6 +46,8 @@ belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor
   is hidden (`hide_empty`). A bank that seems to hold another game is only listed on the control page. If it is right after all,
   copy the drive's title into the game's entry as `"drive_title"`. After you have changed the drive, press "Check the drive
   again".
+- **Attract mode:** when nobody has pressed a key for `attract_minutes`, the TV shows one game after the other, with its box art. A opens
+  the game on screen, any other key the menu. Nothing stays in the same place, so nothing burns into the TV. A paused game is left alone.
 - **Play history:** every game that reached the TV, with its start, screen, play time, how often play time was ordered and how it ended.
   The control page has totals and saves it all as a spreadsheet. It is kept in `history.db`; delete that file to start over.
 - **USB on Linux:** `sudo cp 99-harbor.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger`, then

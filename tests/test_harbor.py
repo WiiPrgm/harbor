@@ -692,6 +692,7 @@ def test_the_key_server_refuses_to_start(tmp_path, sim, rid, status):
 @pytest.mark.parametrize("old, new, text", [
     ("port = 8080", 'port = "x"', "port in"), ("terminal = 2", "terminal = 1", "same terminal"),
     ("play_minutes = 60", "play_minutes = 0", "no limit"), ("play_minutes = 60", "play_minutes = -1", "0 to 1440"),
+    ("attract_seconds = 12", "attract_seconds = 0", "3 to 600"),
     ("gamecube_slot = 1", "gamecube_slot = 4", "0 to 3"), ("monitor = 2", "monitr = 2", "no monitor"),
     ("[menu]", "[menus]", "no \\[menu\\]"), ("[server]", "[server", "harbor.toml"),
     ("menu_channel = 11", "menu_channel = 256", "0 to 255"), ("terminal = 2", "terminal = 0", "1 to 120")])
@@ -927,3 +928,70 @@ def test_history_pages(tmp_path):
     with urllib.request.urlopen(url + "/history.csv") as r:
         assert "attachment" in r.headers["Content-Disposition"] and b"Animal Crossing" in r.read()
     server.shutdown()
+
+
+# ---------------------------------------------------------------- attract mode
+@pytest.fixture
+def idle(tmp_path, hw, catalog, monkeypatch):
+    clock = Clock()
+    monkeypatch.setattr(screen_module, "time", clock)
+    s = Screen(1, make_config(tmp_path).screens[0], catalog, hw, hw, History(print, ":memory:"), 3, 0, lambda text: None,
+               lambda: None, 5, 10)
+    press(s, "down")
+    return s, clock
+
+
+def test_attract_mode(idle, hw):
+    s, clock = idle
+    clock.run(s, 299)
+    press(s, "a")
+    clock.run(s, 299)
+    assert s.state == "info"
+    clock.run(s, 2)
+    seen = []
+    for _ in range(12):
+        assert s.state == "attract"
+        seen.append(s.game.bank)
+        clock.run(s, 10)
+    assert all(sorted(seen[i:i + 3]) == [2, 3, 4] for i in (0, 3, 6, 9))      # each game once before the next round
+    assert all(a != b for a, b in zip(seen, seen[1:])) and not hw.take()
+    shown = s.game
+    press(s, "a")
+    assert (s.state, s.game) == ("info", shown)
+    clock.run(s, 301)
+    shown = s.game
+    press(s, "b")
+    assert (s.state, s.game) == ("browse", shown)
+    clock.run(s, 301)
+    press(s, "menu")
+    assert s.state == "browse" and hw.take() == [("tune", 1, 11)]
+
+
+def test_attract_mode_leaves_a_game_alone(idle):
+    s, clock = idle
+    press(s, "a", "a")
+    clock.run(s, 4000)
+    assert s.state == "playing"
+    press(s, "menu")
+    clock.run(s, 4000)
+    assert s.state == "quit"
+    press(s, "a")
+    clock.run(s, 301)
+    assert s.state == "attract"
+
+
+def test_attract_mode_when_the_list_changes(idle, catalog):
+    s, clock = idle
+    clock.run(s, 301)
+    catalog.set_drive({2: None, 3: "Geist", 4: None})
+    press(s, GAMES_CHANGED)
+    clock.run(s, 25)
+    assert (s.state, s.game.title) == ("attract", "Geist")
+    catalog.set_drive({2: None, 3: None, 4: None})
+    press(s, GAMES_CHANGED)
+    clock.run(s, 25)
+    assert s.state == "browse" and s.game is None
+    catalog.set_drive({2: "Animal Crossing"})
+    press(s, GAMES_CHANGED, "up")
+    clock.run(s, 301)
+    assert (s.state, s.game.title) == ("attract", "Animal Crossing")
