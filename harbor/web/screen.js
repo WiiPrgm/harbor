@@ -80,6 +80,8 @@ function draw(s) {
   $("nextGame").classList.toggle("off", index === shown.length - 1);
   for (const e of document.querySelectorAll(".game")) e.textContent = game.title;
   $("timeleft").textContent = s.minutes === null ? "" : `, with ${s.minutes} minute${s.minutes === 1 ? "" : "s"} of play time left`;
+  for (const e of document.querySelectorAll(".answer")) e.textContent = s.answer === null ? "" :
+    ` Without an answer the game ends in ${s.answer} minute${s.answer === 1 ? "" : "s"}.`;
   $("again").textContent = `Another ${menu.play_minutes} minutes` + (menu.price ? `: ${menu.price}` : "") + ".";
   $("secs").textContent = s.left;
   $("bar").style.width = (s.boot - s.left) / s.boot * 100 + "%";

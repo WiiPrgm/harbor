@@ -65,14 +65,16 @@ class Config:
         self.keyserver = _section(data, "keyserver", {"driver": str, "host": str, "port": int})
         self.gamecube = _section(data, "gamecube", {"driver": str, "unlock_key": list, "boot_seconds": int})
         self.menu = _section(data, "menu", {"play_time": str, "play_minutes": int, "price": str, "stretch": bool,
-                                            "hide_empty": bool, "attract_minutes": int, "attract_seconds": int},
-                             {"play_minutes": 60, "hide_empty": True, "attract_minutes": 5, "attract_seconds": 12})
+                                            "hide_empty": bool, "attract_minutes": int, "attract_seconds": int,
+                                            "quit_minutes": int},
+                             {"play_minutes": 60, "hide_empty": True, "attract_minutes": 5, "attract_seconds": 12,
+                              "quit_minutes": 10})
         minutes = self.menu["play_minutes"]
         if not 0 <= minutes <= 1440:
             raise ConfigError("harbor.toml: play_minutes has to be 0 to 1440")
         if not minutes and "{minutes}" in self.menu["play_time"]:
             raise ConfigError("harbor.toml: play_time mentions {minutes}, but play_minutes = 0 means no limit. Change one of them")
-        for name, low, high in (("attract_minutes", 0, 1440), ("attract_seconds", 3, 600)):
+        for name, low, high in (("attract_minutes", 0, 1440), ("attract_seconds", 3, 600), ("quit_minutes", 0, 1440)):
             if not low <= self.menu[name] <= high:
                 raise ConfigError("harbor.toml: %s has to be %d to %d" % (name, low, high))
         self.kiosk = _section(data, "kiosk", {"browser": str, "extra_flags": list})

@@ -32,7 +32,7 @@ ANSWER_SECONDS = 300                        # how long "time is up" waits for an
 
 class Screen(threading.Thread):
     def __init__(self, number, config, catalog, gamecube, keyserver, history, boot_seconds, play_minutes, log, changed,
-                 attract_minutes=0, attract_seconds=12):
+                 attract_minutes=0, attract_seconds=12, quit_minutes=0):
         super().__init__(daemon=True, name="screen %d" % number)
         self.number, self.config, self.catalog = number, config, catalog
         self.gamecube, self.keyserver, self.boot_seconds = gamecube, keyserver, boot_seconds
@@ -44,6 +44,7 @@ class Screen(threading.Thread):
         self._select(0)
         self.play_seconds = play_minutes * 60       # 0 = no limit
         self.attract_after, self.attract_seconds = attract_minutes * 60, attract_seconds
+        self.quit_seconds, self.answer_by = quit_minutes * 60, None     # when a question is answered with "quit"
         self.to_show = []                           # banks that the attract mode hasn't shown yet
         self.time_left, self.clock = 0, None        # seconds of play time left when the clock last stopped / started when
         self.played, self.orders = 0, 0             # seconds played until then / how often play time was ordered
@@ -69,7 +70,8 @@ class Screen(threading.Thread):
 
     def snapshot(self):
         return {"number": self.number, "name": self.config.name, "state": self.state, "selected": self.selected,
-                "game": self.game and self.game.bank, "left": self.left, "boot": self.boot_seconds, "minutes": self.minutes_left()}
+                "game": self.game and self.game.bank, "left": self.left, "boot": self.boot_seconds, "minutes": self.minutes_left(),
+                "answer": self._answer_minutes()}
 
     # ---- helpers
     @property
@@ -238,12 +240,37 @@ class Screen(threading.Thread):
             return
         self.log("the play time of %s is over" % self.game.title)
         self._interrupt()
-        self.next_tick = time.monotonic() + ANSWER_SECONDS
+        self._wait_for_answer(ANSWER_SECONDS)
         self._show("timeup")
 
+    # ---- questions that nobody answers
+    def _wait_for_answer(self, seconds):
+        """0 = for ever"""
+        self.answer_by = time.monotonic() + seconds if seconds else None
+        self.next_tick = time.monotonic() + min(60, seconds) if seconds else None
+
+    def _answer_minutes(self):
+        """Minutes until the game is stopped, rounded up. None = nothing is asked, or there is no limit."""
+        if self.state not in ("quit", "timeup") or self.answer_by is None:
+            return None
+        return max(1, math.ceil((self.answer_by - time.monotonic()) / 60))
+
+    def _still_waiting(self):
+        left = self.answer_by - time.monotonic()
+        if left < 1:
+            self.log("nobody answered")
+            return False
+        self.next_tick = time.monotonic() + min(60, left)
+        self.changed()                      # the screen shows the minutes
+        return True
+
+    def _tick_quit(self):
+        if not self._still_waiting():
+            self._quit("no answer to the quit question")
+
     def _tick_timeup(self):
-        self.log("no answer for %d minutes" % (ANSWER_SECONDS // 60))
-        self._quit("no answer when the time was up")
+        if not self._still_waiting():
+            self._quit("no answer when the time was up")
 
     # ---- keys
     def key(self, key):
@@ -301,6 +328,7 @@ class Screen(threading.Thread):
     def _key_playing(self, key):
         if key == "menu":
             self._interrupt()
+            self._wait_for_answer(self.quit_seconds)
             self._show("quit")
 
     def _quit(self, reason):

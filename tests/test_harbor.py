@@ -216,6 +216,41 @@ def test_time_stands_still_while_paused(timed, hw):
     assert s.state == "timeup"
 
 
+@pytest.fixture
+def asked(tmp_path, hw, monkeypatch):
+    """The "Quit?" question is up. It waits three minutes."""
+    clock = Clock()
+    monkeypatch.setattr(screen_module, "time", clock)
+    s = Screen(1, make_config(tmp_path).screens[0], Catalog(load_games()), hw, hw, History(print, ":memory:"), 3, 60,
+               lambda text: None, lambda: None, quit_minutes=3)
+    press(s, "a", "a")
+    clock.run(s, 63)
+    press(s, "menu")
+    hw.take()
+    return s, clock
+
+
+def test_no_answer_to_the_quit_question(asked, hw):
+    s, clock = asked
+    seen = []
+    for _ in range(4):
+        seen.append((s.state, s.snapshot()["answer"]))
+        clock.run(s, 60)
+    assert seen == [("quit", 3), ("quit", 2), ("quit", 1), ("browse", None)] and hw.take() == STOPPED
+    assert s.history.summary()["last"][0]["reason"] == "no answer to the quit question"
+
+
+def test_the_quit_question_starts_again_each_time(asked):
+    s, clock = asked
+    clock.run(s, 170)
+    press(s, "up", "b")                     # other keys don't count as an answer
+    clock.run(s, 400)
+    assert s.state == "playing" and s.snapshot()["answer"] is None
+    press(s, "menu")
+    clock.run(s, 170)
+    assert s.state == "quit"
+
+
 def test_no_answer_when_time_is_up(timed, hw):
     s, clock = timed
     clock.run(s, 301 + 298)
