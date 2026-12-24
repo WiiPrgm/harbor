@@ -5,7 +5,7 @@ listen = "127.0.0.1"        # "0.0.0.0" also opens the control page to other com
 port = 8080
 
 [keyserver]
-driver = "log"              # "log" only writes down what would be sent. "eicp" is the real one, not finished yet.
+driver = "log"              # "log" only writes down what would be sent. "eicp" is the real one.
 host = "10.20.1.128"
 port = 51511
 
@@ -23,19 +23,26 @@ stretch = false             # true fills a 4:3 TV instead of adding black bars
 browser = ""                # path to Chromium, Chrome or Edge if harbor doesn't find it
 extra_flags = []
 
-# One block per monitor. Channel 0 = not set yet: harbor then skips changing the channel and says so in the log.
+# One block per monitor. Channel 0 = not set yet: harbor then skips changing the channel and says so in the log. The key
+# server needs both channels: the controller goes to the menu or the GameCube together with the TV.
 [[screen]]
 name = "Screen 1"
-terminal = 1                # the key server's terminal: its keys control this screen and its TV gets tuned
+terminal = 1                # the number harbor gives the room controller on the key server, 1 to 120
+address = 0                 # the room controller's own address. 0 = not set. harbor logs the ones the key server finds.
 menu_channel = 0
-gamecube_channel = 0
+menu_program = 0            # 0 = analog channel, otherwise the program number on a digital one
+gamecube_channel = 0        # always an analog channel
 gamecube_slot = 0           # which GameCube of the unit (0 to 3)
+key_port = 0                # the key server's output for this GameCube. LodgeNet's site had 0 for both of its GameCubes.
 monitor = 1                 # 1 = the leftmost
 
 [[screen]]
 name = "Screen 2"
 terminal = 2
+address = 0
 menu_channel = 0
+menu_program = 0
 gamecube_channel = 0
 gamecube_slot = 1
+key_port = 0
 monitor = 2

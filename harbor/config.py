@@ -21,6 +21,13 @@ class ScreenConfig:
     gamecube_channel: int
     gamecube_slot: int
     monitor: int
+    address: int = 0
+    menu_program: int = 0
+    key_port: int = 0
+
+
+RANGES = {"terminal": (1, 120), "address": (0, 0xFFFFFF), "menu_channel": (0, 255), "menu_program": (0, 0xFFFF),
+          "gamecube_channel": (0, 255), "gamecube_slot": (0, 3), "key_port": (0, 254)}
 
 
 @dataclass(frozen=True)
@@ -31,11 +38,12 @@ class Game:
     text: str
 
 
-def _section(data, name, kinds):
+def _section(data, name, kinds, defaults=()):
     """The settings of one [section], each checked against the type it must have."""
     section = data.get(name)
     if not isinstance(section, dict):
         raise ConfigError("harbor.toml has no [%s] section" % name)
+    section = {**dict(defaults), **section}
     for key, kind in kinds.items():
         if key not in section:
             raise ConfigError("harbor.toml: [%s] has no %s" % (name, key))
@@ -59,19 +67,23 @@ class Config:
         self.screens = []
         for i, block in enumerate(data.get("screen", []), 1):
             kinds = {k: t for k, t in ScreenConfig.__annotations__.items()}
-            s = _section({"screen": block}, "screen", kinds)
+            defaults = {k: getattr(ScreenConfig, k) for k in kinds if hasattr(ScreenConfig, k)}
+            s = _section({"screen": block}, "screen", kinds, defaults)
             unknown = set(s) - set(kinds)
             if unknown:
                 raise ConfigError("harbor.toml: screen %d has unknown settings: %s" % (i, ", ".join(sorted(unknown))))
+            for what, (low, high) in RANGES.items():
+                if not low <= s[what] <= high:
+                    raise ConfigError("harbor.toml: %s has to be %d to %d" % (what, low, high))
             self.screens.append(ScreenConfig(**s))
         if not self.screens:
             raise ConfigError("harbor.toml has no [[screen]] blocks")
-        for what in ("terminal", "gamecube_slot", "monitor"):
+        for what in ("terminal", "address", "gamecube_slot", "monitor"):
             values = [getattr(s, what) for s in self.screens]
+            if what == "address":
+                values = [v for v in values if v]       # 0 = not set yet
             if len(set(values)) < len(values):
                 raise ConfigError("harbor.toml: two screens have the same %s" % what)
-        if not all(0 <= s.gamecube_slot <= 3 for s in self.screens):
-            raise ConfigError("harbor.toml: gamecube_slot has to be 0 to 3")
 
 
 def load():

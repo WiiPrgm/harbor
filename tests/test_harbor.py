@@ -8,10 +8,11 @@ import urllib.request
 from pathlib import Path
 
 import pytest
+from keyserver_sim import KeyServerSim, Room
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from harbor import app, kiosk                                       # noqa: E402
+from harbor import app, eicp, kiosk                                       # noqa: E402
 from harbor.config import Config, ConfigError, load_games           # noqa: E402
 from harbor.hardware import HardwareError                           # noqa: E402
 from harbor.msa500 import Msa500                                    # noqa: E402
@@ -119,6 +120,13 @@ def test_failure_stops_the_game_and_tells_the_guest(screen, hw, broken):
     assert screen.state == "info"
 
 
+def test_menu_brings_the_menu_back_on_a_tv_that_shows_something_else(screen, hw):
+    press(screen, "menu")
+    assert screen.state == "browse" and hw.take() == [("tune", 1, 11)]
+    press(screen, "a", "menu")
+    assert screen.state == "browse" and hw.take() == [("tune", 1, 11)]
+
+
 def test_everything_broken_still_works_as_a_menu(screen, hw):
     hw.broken = {"launch", "stop", "route_keys", "clear_route", "tune"}
     screen.reset()
@@ -137,7 +145,8 @@ def test_channel_0_is_not_sent(tmp_path, hw):
 # ---------------------------------------------------------------- the GameCube unit
 class FakeDevice:
     def __init__(self, replies=None):
-        self.sent, self.replies, self.unplugged = [], {0x02: 2, 0x13: 0, 0x11: 39, 0x04: 0, 0x05: 0, **(replies or {})}, False
+        self.sent, self.replies, self.unplugged = [], {0x02: 2, 0x13: 0, 0x11: 39, 0x04: 0, 0x05: 0, 0x12: 7,
+                                                   **(replies or {})}, False
 
     def ctrl_transfer(self, kind, request, value, index, length, timeout):
         assert (kind, length) == (0xC0, 1)
@@ -157,7 +166,8 @@ def test_launch_and_stop():
     unit = make_unit(d)
     unit.launch(12, 1)
     unit.stop(1)
-    assert d.sent == [(0x02, 0, 0), (0x13, 0x87FB, 0xA207), (0x11, 0, 0), (0x04, 12, 1), (0x05, 0, 1)]
+    assert d.sent == [(0x02, 0, 0), (0x13, 0x87FB, 0xA207), (0x11, 0, 0), (0x12, 0xFE, 0), (0x04, 3 << 8 | 12, 1),
+                      (0x05, 0, 1)]
     assert unit.status == "connected"
 
 
@@ -243,19 +253,206 @@ def test_events(web):
             break
 
 
+# ---------------------------------------------------------------- the key server
+UP, DOWN, A, B, MENU, X = 0x0C, 0x0D, 0x43, 0x42, 0x12, 0x46        # codes of a game controller
+
+
+@pytest.fixture
+def sim(monkeypatch):
+    monkeypatch.setattr(eicp, "RETRY_SECONDS", 0.1)
+    monkeypatch.setattr(eicp, "ALIVE_SECONDS", 0.5)
+    s = KeyServerSim()
+    s.rooms = {1001: Room(), 70000: Room()}
+    yield s
+    s.switch_off()
+    assert not s.problems
+
+
+def make_key_server_hub(tmp_path, port, address=1001):
+    """harbor as it runs, but with a GameCube unit that only logs. Screen 2's menu is a digital channel."""
+    config = make_config(tmp_path, ('driver = "log"', 'driver = "eicp"'), ('"10.20.1.128"', '"127.0.0.1"'),
+                         ("51511", str(port)), ("boot_seconds = 10", "boot_seconds = 1"), ('"msa500"', '"log"'),
+                         ("address = 0 ", "address = %d " % address), ("address = 0\n", "address = 70000\n"),
+                         ("menu_channel = 0", "menu_channel = 73"), ("menu_program = 0\n", "menu_program = 2\n"),
+                         ("gamecube_channel = 0", "gamecube_channel = 22"))
+    hub = app.build(config, load_games())
+    hub.keyserver.start(lambda terminal, key: hub.press({"terminal": terminal, "key": key}))
+    for s in hub.screens:
+        s.start()
+    return hub
+
+
+@pytest.fixture
+def tv(tmp_path, sim):
+    hub = make_key_server_hub(tmp_path, sim.port)
+    wait_for(lambda: sim.rooms[1001].channel == 11 and sim.rooms[70000].channel == 73)
+    return hub
+
+
+def test_frame():
+    """The checksum was compared with LodgeNet's own eicp_cksum()."""
+    args = bytes.fromhex("05 00 01 00 00 01 49 00 01 00 00 00")
+    assert eicp.frame(eicp.Rid.RC_TV_TUNE, 1, args).hex(" ") == "0c 00 01 00 17 00 75 79 " + args.hex(" ")
+
+
+def test_bring_up(sim, tv):
+    commands = [rid for rid, _ in sim.log if rid not in (64, 80)]       # those two come on connections of their own
+    assert commands[:128] == [0, 6, 8, 0, 4, 24, 9, *[20] * 120, 8] and commands[128] == 60
+    assert sim.size == 120 and sim.table == {1: 1001, 2: 70000} and sim.state == 3
+    assert sim.clock[0] == time.localtime().tm_year and 1 <= sim.clock[6] <= 7
+    assert (sim.rooms[1001].mode, sim.rooms[1001].program, sim.rooms[1001].slot) == (3, 0, (1, 1))
+    assert (sim.rooms[70000].mode, sim.rooms[70000].program, sim.rooms[70000].slot) == (3, 2, (1, 2))
+    assert tv.keyserver.status == "connected, firmware 1.10.0"
+
+
+def test_a_game_with_the_real_messages(sim, tv):
+    one, two = tv.screens
+    sim.press(1001, DOWN)
+    sim.press(1001, A)
+    sim.press(1001, 0x80 | A)               # held: ignored
+    wait_for(lambda: one.state == "info")
+    assert one.selected == 1 and (two.state, two.selected) == ("browse", 0)
+    sim.press(1001, A)
+    wait_for(lambda: one.state == "playing")
+    assert (sim.rooms[1001].channel, sim.rooms[1001].slot) == (21, (2, 0)) and sim.routes == {2: 0} and sim.highest == 2
+    sim.press(1001, X)
+    sim.press(1001, A)
+    assert sim.console_keys == [(0, X), (0, A)]
+    sim.press(70000, DOWN)                  # the other screen goes on
+    wait_for(lambda: two.selected == 1)
+    sim.press(1001, MENU, twice=True)
+    wait_for(lambda: one.state == "quit")
+    time.sleep(0.3)
+    assert one.state == "quit" and sim.routes == {} and sim.highest == 1
+    assert (sim.rooms[1001].channel, sim.rooms[1001].slot) == (11, (1, 1))
+    sim.press(1001, B)
+    wait_for(lambda: one.state == "playing")
+    assert sim.rooms[1001].channel == 21 and sim.routes == {2: 0}
+    time.sleep(1)
+    sim.press(1001, MENU)
+    wait_for(lambda: one.state == "quit")
+    sim.press(1001, A)
+    wait_for(lambda: one.state == "browse")
+    assert sim.routes == {} and sim.rooms[1001].channel == 11
+
+
+def test_cancel_during_the_countdown(sim, tv):
+    tv.screens[0].boot_seconds = 60
+    for key in (A, A):
+        sim.press(1001, key)
+    wait_for(lambda: sim.routes == {2: 0})
+    sim.press(1001, B)
+    wait_for(lambda: tv.screens[0].state == "info")
+    assert sim.routes == {}
+
+
+def test_key_server_restarts_during_a_game(sim, tv):
+    sim.press(1001, A)
+    sim.press(1001, A)
+    wait_for(lambda: tv.screens[0].state == "playing")
+    sim.switch_on()                         # forgets everything
+    sim.rooms = {1001: Room(), 70000: Room()}
+    sim.drop()
+    wait_for(lambda: sim.rooms[1001].channel == 21 and sim.rooms[70000].channel == 73)
+    assert sim.routes == {2: 0} and sim.table == {1: 1001, 2: 70000} and tv.screens[0].state == "playing"
+    sim.press(1001, MENU)
+    wait_for(lambda: tv.screens[0].state == "quit")
+
+
+def test_harbor_is_a_menu_without_the_key_server(tmp_path, monkeypatch):
+    monkeypatch.setattr(eicp, "RETRY_SECONDS", 0.1)
+    s = KeyServerSim()
+    s.switch_off()
+    hub = make_key_server_hub(tmp_path, s.port)
+    for key in ("down", "a", "a"):
+        hub.press({"terminal": 1, "key": key})
+    wait_for(lambda: hub.screens[0].state == "error")
+    wait_for(lambda: "not connected" in hub.keyserver.status)
+    time.sleep(0.5)
+    assert len([line for line in hub.lines if "Trying again" in line]) == 1
+    hub.press({"terminal": 1, "key": "b"})
+    s = KeyServerSim(s.port)                # now it is switched on
+    s.rooms = {1001: Room(), 70000: Room()}
+    wait_for(lambda: s.rooms[1001].channel == 11)
+    assert s.routes == {} and not s.problems
+    s.switch_off()
+
+
+def test_a_tv_that_does_not_answer_stops_the_game(sim, tv, monkeypatch):
+    sim.press(1001, A)
+    sim.press(1001, A)
+    wait_for(lambda: sim.routes == {2: 0})
+    sim.rooms[1001].deaf = True
+    wait_for(lambda: tv.screens[0].state == "error")
+    assert sim.routes == {}
+    assert any("can't read from the terminal" in line for line in tv.lines)
+
+
+def test_menu_key_on_a_tv_channel(sim, tv):
+    sim.rooms[1001].mode, sim.rooms[1001].channel, sim.rooms[1001].slot = 1, 5, (0, 0)
+    sim.press(1001, DOWN)                   # the TV's own business
+    sim.press(1001, MENU)
+    wait_for(lambda: sim.rooms[1001].channel == 11)
+    assert (tv.screens[0].state, tv.screens[0].selected) == ("browse", 0)
+
+
+@pytest.mark.parametrize("source, codes", [
+    (8, [0x32, 0x33, 0x31, 0x30]), (8, [0x0C, 0x0D, 0x31, 0x30]), (7, [0x32, 0x33, 0x31, 0x30]), (4, [0x32, 0x33, 0x13, 0x14])])
+def test_arrows_of_each_device(source, codes):
+    assert [eicp.SOURCES[source][1][c] for c in codes] == ["up", "down", "left", "right"]
+
+
+def test_unknown_keys_and_controllers_are_logged_once(sim, tv):
+    for _ in range(3):
+        sim.press(1001, X)
+        sim.discover(123456)
+    wait_for(lambda: any("123456" in line for line in tv.lines))
+    assert len([line for line in tv.lines if "key 0x46 from source 8 (game controller)" in line]) == 1
+    assert len([line for line in tv.lines if "address 123456" in line]) == 1
+
+
+def test_no_address_yet(tmp_path, sim):
+    hub = make_key_server_hub(tmp_path, sim.port, address=0)
+    wait_for(lambda: sim.rooms[70000].channel == 73)
+    assert sim.table == {2: 70000} and any("[Screen 1] address is not set" in line for line in hub.lines)
+    hub.press({"terminal": 1, "key": "a"})
+    hub.press({"terminal": 1, "key": "a"})
+    wait_for(lambda: hub.screens[0].state == "error")
+
+
+def test_the_key_server_stops_answering(sim, tv):
+    tv.keyserver.commands.sock.settimeout(0.2)
+    with sim.lock:                          # holds back every reply
+        wait_for(lambda: "timed out" in tv.keyserver.status)
+        assert tv.keyserver.commands is None
+    wait_for(lambda: tv.keyserver.status.startswith("connected"))
+
+
+@pytest.mark.parametrize("rid, status", [(8, "polling is not initialized"), (0, "internal error")])
+def test_the_key_server_refuses_to_start(tmp_path, sim, rid, status):
+    sim.refuse = {rid: {8: 4, 0: 14}[rid]}
+    hub = make_key_server_hub(tmp_path, sim.port)
+    wait_for(lambda: status in hub.keyserver.status)
+    sim.refuse = {24: 6}                    # an old firmware without discovery is fine
+    wait_for(lambda: hub.keyserver.status.startswith("connected"))
+
+
 # ---------------------------------------------------------------- settings and monitors
 @pytest.mark.parametrize("old, new, text", [
     ("port = 8080", 'port = "x"', "port in"), ("terminal = 2", "terminal = 1", "same terminal"),
     ("gamecube_slot = 1", "gamecube_slot = 4", "0 to 3"), ("monitor = 2", "monitr = 2", "no monitor"),
-    ("[menu]", "[menus]", "no \\[menu\\]"), ("[server]", "[server", "harbor.toml")])
+    ("[menu]", "[menus]", "no \\[menu\\]"), ("[server]", "[server", "harbor.toml"),
+    ("menu_channel = 11", "menu_channel = 256", "0 to 255"), ("terminal = 2", "terminal = 0", "1 to 120")])
 def test_mistakes_in_the_settings(tmp_path, old, new, text):
     with pytest.raises(ConfigError, match=text):
         make_config(tmp_path, (old, new))
 
 
-def test_eicp_says_that_it_is_missing(tmp_path):
-    with pytest.raises(ConfigError, match="isn't written yet"):
-        app.build(make_config(tmp_path, ('driver = "log"', 'driver = "eicp"')), load_games())
+def test_settings_from_version_0_1_0_still_work(tmp_path):
+    new = ("address", "menu_program", "key_port")
+    text = "\n".join(line for line in EXAMPLE.splitlines() if not line.startswith(new))
+    (tmp_path / "harbor.toml").write_text(text, "utf-8")
+    assert [(s.address, s.menu_program, s.key_port) for s in Config(tmp_path / "harbor.toml").screens] == [(0, 0, 0)] * 2
 
 
 def test_games():

@@ -140,12 +140,17 @@ class Screen(threading.Thread):
             self.selected = min(last, (page + 1) * PER_PAGE)
         elif key == "a":
             self.state = "info"
+        elif key == "menu":                 # the guest was watching TV and wants the menu back
+            self._try(self._tune_menu)
         self.changed()
 
     def _key_info(self, key):
         if key == "a":
             self._start_game()
-        elif key in ("b", "menu"):
+        elif key == "b":
+            self._show("browse")
+        elif key == "menu":
+            self._try(self._tune_menu)
             self._show("browse")
         elif key in ("left", "right"):      # "More": the previous or next game
             self.selected = min(len(self.games) - 1, max(0, self.selected + (1 if key == "right" else -1)))

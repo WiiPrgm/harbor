@@ -20,7 +20,7 @@ controller for each, and the log.
 | --- | --- |
 | Menu, two independent screens | Works, tested on a simulated two-monitor desktop |
 | GameCube unit over USB | Written, tested against a simulated unit only |
-| **Key server** | **Not written yet.** harbor logs what it would send, and takes keys over HTTP instead (below) |
+| Key server | Written, tested against a simulated one only. Off until you set `driver = "eicp"` |
 | Channels | 0 = not set. Fill them in in `harbor.toml` |
 
 ## Settings
@@ -39,8 +39,24 @@ belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor
       Name=harbor
       Exec=python3 /home/pi/harbor/run.py
 
-## Keys over the network
-Until the key server driver exists, any program can press keys:
+## Key server
+The eICP / KSR-300 is at 10.20.1.128, and harbor's machine has to be **10.20.1.1, mask 255.255.248.0**, on a network of its own.
+
+1. Set `driver = "eicp"` under `[keyserver]` and start harbor. The control page should say "connected, firmware ...".
+2. harbor logs the address of each room controller that the key server finds. Put it in `address` of the right screen. It may
+   also be printed on the controller.
+3. Set the channels, restart harbor, and press MENU on a controller: its TV should change to the menu.
+4. Move around in the menu. If a key does nothing, the log shows its code.
+5. Start a game and press MENU. If the controller does nothing in the game, `key_port` is probably wrong.
+
+If the connection is lost, harbor makes it again by itself and restores channels and controllers. Until then the menus go on,
+but no game can be started. The GameCube's channel has to be an analog one, as on LodgeNet's system; the menu's can also be
+digital (`menu_program`).
+
+[KEYSERVER.md](KEYSERVER.md) has the messages, where they come from, and what is not known yet.
+
+## Keys over HTTP
+Any program can press keys too:
 
     curl -H "Content-Type: application/json" -d '{"terminal": 1, "key": "down"}' http://127.0.0.1:8080/api/key
 
@@ -51,21 +67,15 @@ Keys: `up down left right a b menu`. `"screen": 1` works instead of `"terminal"`
 | Moment | GameCube unit | Key server |
 | --- | --- | --- |
 | harbor starts | stop the slot | clear the route, tune to the menu |
-| Order | launch the bank on the slot | route the keys to the GameCube |
-| Countdown ends | | tune to the GameCube |
+| Order | launch the bank on the slot | route the controller to the GameCube |
+| Countdown ends | | tune to the GameCube. From here on the keys go there |
 | MENU while playing | | clear the route, tune to the menu, which asks "Quit?" |
 | Keep playing | | route the keys, tune to the GameCube |
 | Quit, cancel, or an error | stop the slot | clear the route, tune to the menu |
-
-## Writing the key server driver
-A class with the methods of `LogKeyServer` in `harbor/hardware.py`, made in `make_keyserver()` in `harbor/app.py`:
-`start(on_key)`, `route_keys(terminal, slot)`, `clear_route(terminal)`, `tune(terminal, channel)` and the text `status`. It
-calls `on_key(terminal, key)` for each key press, from any thread, and raises `HardwareError` when a command fails.
-
-Open question for it: whether MENU still reaches the server while the keys are routed to a GameCube. harbor needs that.
+| MENU in the menu, or while watching TV | | tune to the menu |
 
 ## Files
 `screen.py` what each key does · `server.py` web server · `kiosk.py` monitors and browsers · `msa500.py` GameCube unit ·
-`hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
+`eicp.py` key server · `hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
 
 Fonts: Antonio, Source Sans 3 and Source Code Pro, SIL Open Font License (`harbor/web/fonts/`).

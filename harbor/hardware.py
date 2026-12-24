@@ -8,6 +8,12 @@ class HardwareError(Exception):
     pass
 
 
+def key_channel(slot):
+    """The key server's polling slot for a GameCube's controller. The GameCube unit gets the same number at the launch, to
+    know which controller belongs to the game. Polling slot 1 is for the menus."""
+    return slot + 2
+
+
 class LogGameCube:
     status = "not used, commands are only logged"
 
@@ -39,4 +45,5 @@ class LogKeyServer:
         self.log("KSR  clear route of terminal %d, stop slot poll (not sent)" % terminal)
 
     def tune(self, terminal, channel):
+        """Change the terminal's TV: to the GameCube's channel if its controller is routed, otherwise to the menu."""
         self.log("KSR  RC_TV_TUNE terminal %d -> channel %d (not sent)" % (terminal, channel))

@@ -6,6 +6,7 @@ import time
 
 from . import __version__
 from .config import ConfigError, load, load_games
+from .eicp import KeyServer
 from .hardware import LogGameCube, LogKeyServer
 from .kiosk import Kiosk
 from .msa500 import Msa500
@@ -27,8 +28,7 @@ def make_keyserver(config, log, demo):
     if driver == "log":
         return LogKeyServer(log)
     if driver == "eicp":
-        raise ConfigError("harbor.toml: the \"eicp\" key server driver isn't written yet, it needs the message format. "
-                          "Use \"log\" for now.")
+        return KeyServer(log, config.keyserver["host"], config.keyserver["port"], config.screens)
     raise ConfigError("harbor.toml: driver in [keyserver] has to be \"log\" or \"eicp\"")
 
 

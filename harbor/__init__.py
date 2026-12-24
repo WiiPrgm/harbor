@@ -1,2 +1,2 @@
 """harbor: the LodgeNet GameCube menu on two TVs, controlled by the key server."""
-__version__ = "0.1.0"
+__version__ = "0.2.0"
