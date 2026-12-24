@@ -1,4 +1,5 @@
 """python -m pytest tests     (no hardware, no browser)"""
+import ctypes
 import json
 import sys
 import threading
@@ -12,7 +13,7 @@ from keyserver_sim import KeyServerSim, Room
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from harbor import app, eicp, kiosk                                       # noqa: E402
+from harbor import app, eicp, kiosk, winusb                                       # noqa: E402
 from harbor.config import Config, ConfigError, load_games           # noqa: E402
 from harbor.hardware import HardwareError                           # noqa: E402
 from harbor.msa500 import Msa500                                    # noqa: E402
@@ -185,6 +186,40 @@ def test_unit_was_restarted():
 def test_unit_errors(replies, text):
     with pytest.raises(HardwareError, match=text):
         make_unit(FakeDevice(replies)).launch(12, 0)
+
+
+# ---------------------------------------------------------------- its driver on Windows
+def test_windows_structures():
+    """The sizes and places that the Windows headers give for 64 bits."""
+    sizes = {winusb.DevInfo: 32, winusb.InstallParams: 584, winusb.DriverInfo: 1568, winusb.DriverDetail: 1584,
+             winusb.ExecuteInfo: 112}
+    assert {s: ctypes.sizeof(s) for s in sizes} == sizes
+    assert (winusb.InstallParams.path.offset, winusb.DriverDetail.hardware_id.offset, winusb.ExecuteInfo.process.offset) == (
+        60, 1576, 104)
+
+
+@pytest.mark.parametrize("needed, admin, code, asked, text", [
+    (False, False, 0, [], None), (True, True, 0, ["install"], "is set up"), (True, False, 0, ["ask"], "is set up"),
+    (True, False, 3010, ["ask"], "Restart Windows"), (True, False, 1223, ["ask"], "not allowed"),
+    (True, True, -536870397, ["install"], "0xE0000203")])
+def test_windows_asks_only_when_needed(monkeypatch, needed, admin, code, asked, text):
+    calls, lines = [], []
+    monkeypatch.setattr(winusb, "needed", lambda: needed)
+    monkeypatch.setattr(winusb, "Windows", lambda: type("W", (), {"IsUserAnAdmin": lambda self: admin})())
+    monkeypatch.setattr(winusb, "install", lambda: calls.append("install") or code)
+    monkeypatch.setattr(winusb, "_install_as_administrator", lambda: calls.append("ask") or code)
+    winusb.setup(lines.append)
+    assert calls == asked and (text in lines[-1] if text else not lines)
+
+
+def test_a_failure_in_windows_does_not_stop_harbor(monkeypatch):
+    lines = []
+
+    def fail():
+        raise OSError("no")
+    monkeypatch.setattr(winusb, "needed", fail)
+    winusb.setup(lines.append)
+    assert "couldn't be set up" in lines[-1]
 
 
 # ---------------------------------------------------------------- web server

@@ -1,10 +1,11 @@
 """Put the parts together and run them."""
 import argparse
 import signal
+import sys
 import threading
 import time
 
-from . import __version__
+from . import __version__, winusb
 from .config import ConfigError, load, load_games
 from .eicp import KeyServer
 from .hardware import LogGameCube, LogKeyServer
@@ -45,8 +46,11 @@ def main():
     parser = argparse.ArgumentParser(prog="harbor", description="The LodgeNet GameCube menu on two TVs.")
     parser.add_argument("--demo", action="store_true", help="only log the commands, for the GameCube unit too")
     parser.add_argument("--no-kiosk", action="store_true", help="don't open the menus on the monitors")
+    parser.add_argument("--setup-usb", action="store_true", help=argparse.SUPPRESS)     # winusb.py starts harbor with this
     parser.add_argument("--version", action="version", version="harbor " + __version__)
     args = parser.parse_args()
+    if args.setup_usb:
+        return winusb.install() if sys.platform == "win32" else "harbor: --setup-usb is for Windows"
     try:
         config = load()
         hub = build(config, load_games(), args.demo)
@@ -58,6 +62,8 @@ def main():
             config.server["listen"], config.server["port"], e)
     hub.log("harbor %s, %d games. Control page: http://127.0.0.1:%d/" % (
         __version__, len(hub.games), config.server["port"]))
+    if sys.platform == "win32" and not args.demo and config.gamecube["driver"] == "msa500":
+        winusb.setup(hub.log)
     hub.keyserver.start(lambda terminal, key: hub.press({"terminal": terminal, "key": key}))
     for s in hub.screens:
         s.start()

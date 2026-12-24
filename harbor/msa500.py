@@ -38,7 +38,7 @@ def _open():
         dev.set_configuration()
     except (usb.core.USBError, NotImplementedError) as e:
         raise HardwareError("the GameCube unit is there, but can't be used (%s). Linux: install 99-harbor.rules. "
-                            "Windows: give it the WinUSB driver with Zadig." % e)
+                            "Windows: restart harbor, it sets up the driver." % e)
     return dev
 
 

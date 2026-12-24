@@ -38,7 +38,10 @@ belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor
   from memory: check them before guests see them.
 - **Box art:** put pictures in `covers/`, named after the bank: `12.jpg`.
 - **USB on Linux:** `sudo cp 99-harbor.rules /etc/udev/rules.d/ && sudo udevadm control --reload && sudo udevadm trigger`, then
-  replug the unit. On Windows, give the device (1398:0001) the WinUSB driver with Zadig.
+  replug the unit.
+- **USB on Windows:** nothing to install. When harbor finds the GameCube unit without a driver, it gives it WinUSB, which is part
+  of Windows. Windows asks for permission; that comes once for each USB port. If it doesn't work, plug the unit in, open the
+  Device Manager and give it the driver "Universal Serial Bus devices" > "WinUsb Device", then restart harbor.
 - **Start with the desktop on a Pi:** make `~/.config/autostart/harbor.desktop` with
 
       [Desktop Entry]
@@ -52,7 +55,8 @@ The eICP / KSR-300 is at 10.20.1.128, and harbor's machine has to be **10.20.1.1
 **Marina has to be off or unplugged from the hub and from the GameCube unit.** It has the same address, 10.20.1.1, and would send
 its own commands to the key server. The key server doesn't need Marina's DHCP: by its firmware it then takes 10.20.1.128 itself.
 
-1. Connect harbor's machine to the hub and to the GameCube unit's USB port. `ping 10.20.1.128` should get an answer. Set `driver = "eicp"` under `[keyserver]` and start harbor. The control page should say "connected, firmware ...".
+1. Connect harbor's machine to the hub and to the GameCube unit's USB port. `ping 10.20.1.128` should get an answer. Set
+   `driver = "eicp"` under `[keyserver]` and start harbor. The control page should say "connected, firmware ...".
 2. harbor logs the address of each TV that the key server finds. Put it in `address` of the right screen.
 3. Set the channels, restart harbor, and press MENU on a controller: its TV should change to the menu.
 4. Move around in the menu. If a key does nothing, the log shows its code.
@@ -85,6 +89,6 @@ Keys: `up down left right a b menu`. `"screen": 1` works instead of `"terminal"`
 
 ## Files
 `screen.py` what each key does · `server.py` web server · `kiosk.py` monitors and browsers · `msa500.py` GameCube unit ·
-`eicp.py` key server · `hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
+`winusb.py` its driver on Windows · `eicp.py` key server · `hardware.py` driver interface · `config.py` settings · `web/` the pages. Tests: `python -m pytest tests`
 
 Fonts: Antonio, Source Sans 3 and Source Code Pro, SIL Open Font License (`harbor/web/fonts/`).
