@@ -27,8 +27,8 @@ library checks that a reply belongs to the last request, so a stream can't share
 | 7 | **`RC_REGISTER_GT2`** u16 number, u8[3] address (high byte first), u8 0 | the used numbers, then address 0 for the others |
 | 8 | `RC_START_POLL`, `RC_BC_TIME_DATE` | |
 
-Step 7 gives each room controller its number ("terminal" in harbor, "index" in LodgeNet's programs). Without it there is
-nothing to poll and no key ever comes in.
+Step 7 gives each TV its number ("terminal" in harbor, "index" in LodgeNet's programs). Without it there is nothing to poll
+and no key ever comes in.
 
 ## Polling slots (`KsrSlotTable` in `libKsr`)
 A terminal in interactive mode answers on a slot and subslot. The subslot also tells the speed:
@@ -49,13 +49,28 @@ GameCube 0 to 3.
 | Keys | `RC_ENABLE_MUX_KYS` u16 terminal, slot, subslot | `RC_ROUTE_KYS` slot, 0, key port, 0xFF |
 | Polling | `RC_START_SLOT_POLL` | `RC_START_SLOT_POLL` |
 | TV | `RC_TV_TUNE` u16 terminal, u16 1, group, 3, u16 channel, u16 program, slot, subslot | `RW_TV_CONTROL` u16 terminal, u16 1, 0x2B, channel, slot, 0 |
-| GameCube unit | | 0x12 with 0xFE, then 0x04 with `slot << 8 \| bank` |
+| GameCube unit | | 0x12 with 0xFE, then 0x04 with `(slot - 1) << 8 \| bank` |
 
 - TV mode 3 is "interactive": the terminal sends its keys to the server. In mode 1 (TV) it changes channels by itself.
 - `group` is the terminal's own command group. harbor asks for it (`RR_TV_STATUS`, byte 9).
 - After a tune, `RR_TV_STATUS` is read every 250 ms, up to 10 times, until channel and program are right. Then once more.
 - `RC_ROUTE_KYS` slot, 0, 0xFF, 0xFF ends a route.
-- The unit takes channels 0 to 15 (firmware 1.07, 0x10852) and answers 3, "bad channel", to others.
+
+## Serial line to the GameCube unit
+The key server sends the controllers' data straight to the GameCube unit. The unit's firmware (1.07, 0x16DA6 to 0x17296)
+expects:
+
+    FF · second header byte · up to 16 records of 9 bytes
+
+- The second header byte is the one that command 0x12 sets, 0xFE.
+- The first record is controller 0, the next one controller 1, and so on. There is no number in the record itself.
+- 0x04 (start game) tells a GameCube which record is its own: bank in the low byte, controller in the high byte, the GameCube
+  in wIndex. The unit takes 0 to 15 (0x10858) and answers 3, "bad channel", to others.
+- The key server counts its polling slots from 1, so the controller is **slot - 1**. LodgeNet's server does the same
+  (`Ng3ResEngine::startTheGame`). harbor 0.2.0 sent the slot itself, so a GameCube listened to the next TV's controller.
+- Nine times 0x41 in a record starts the game again.
+
+All GameCubes share this line, so they have the same key port. The database of LodgeNet's site had 0 for both of its GameCubes.
 
 ## Keys
 An event: `u16 terminal, u8 source, code, code2, keystate, u16 request, u8 status, init_key, from_channel, hours, minutes,
@@ -81,9 +96,9 @@ the game and clears the route. So MENU should reach harbor too. Only a real term
 | TV mode for menus and games | 1 (`tv`) | 3 (`interactive`) |
 | Group in `RC_TV_TUNE` | 0 | the terminal's own |
 | Start | no registration | `RC_REGISTER_GT2` for each terminal |
+| Channel in the unit's start command | the polling slot | the polling slot - 1 |
 
 ## Not known yet
 - Whether a GameCube controller sends the same codes as the "game controller" in the table, whose names are those of an N64
   controller. harbor logs every code it has no use for.
-- Which key port belongs to which GameCube. The site's database had 0 for both of its GameCubes.
 - What `sendutoo` is for. It broadcast two writes to the terminals' memory every minute. harbor doesn't send it.

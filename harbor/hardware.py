@@ -8,10 +8,15 @@ class HardwareError(Exception):
     pass
 
 
-def key_channel(slot):
-    """The key server's polling slot for a GameCube's controller. The GameCube unit gets the same number at the launch, to
-    know which controller belongs to the game. Polling slot 1 is for the menus."""
-    return slot + 2
+def polling_slot(gamecube):
+    """The key server's polling slot for a GameCube's controller. Polling slot 1 is for the menus."""
+    return gamecube + 2
+
+
+def controller_number(gamecube):
+    """The controller the GameCube unit has to listen to on its serial line from the key server. It counts them from 0, the
+    key server counts its polling slots from 1."""
+    return polling_slot(gamecube) - 1
 
 
 class LogGameCube:

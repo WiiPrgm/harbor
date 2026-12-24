@@ -10,6 +10,13 @@ changes the TV to the GameCube's channel. MENU brings the menu back.
 Needs Python 3.11 or newer and Chromium, Chrome or Edge. The control page is at <http://127.0.0.1:8080/>: both screens, a
 controller for each, and the log.
 
+harbor takes the place of LodgeNet's server (Marina):
+
+    controller -- RJ11 on the TV -- coax -- key server -- serial -- GameCube unit
+                                                |                        |
+                                             network                    USB
+                                                +-------- harbor --------+
+
 | Option | |
 | --- | --- |
 | `--demo` | Only log the commands. Works without any hardware |
@@ -43,11 +50,10 @@ belong to each screen, the price line, and `stretch` for 4:3 TVs. Restart harbor
 The eICP / KSR-300 is at 10.20.1.128, and harbor's machine has to be **10.20.1.1, mask 255.255.248.0**, on a network of its own.
 
 1. Set `driver = "eicp"` under `[keyserver]` and start harbor. The control page should say "connected, firmware ...".
-2. harbor logs the address of each room controller that the key server finds. Put it in `address` of the right screen. It may
-   also be printed on the controller.
+2. harbor logs the address of each TV that the key server finds. Put it in `address` of the right screen.
 3. Set the channels, restart harbor, and press MENU on a controller: its TV should change to the menu.
 4. Move around in the menu. If a key does nothing, the log shows its code.
-5. Start a game and press MENU. If the controller does nothing in the game, `key_port` is probably wrong.
+5. Start a game, try the controller, then press MENU.
 
 If the connection is lost, harbor makes it again by itself and restores channels and controllers. Until then the menus go on,
 but no game can be started. The GameCube's channel has to be an analog one, as on LodgeNet's system; the menu's can also be

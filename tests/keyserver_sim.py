@@ -1,6 +1,6 @@
-"""A simulated key server with room controllers and TVs. It only accepts what the real one's library would send.
+"""A simulated key server with TVs and their controllers. It only accepts what the real one's library would send.
 
-What a real room controller does with MENU during a game is an assumption here, see KEYSERVER.md.
+What a real TV does with MENU during a game is an assumption here, see KEYSERVER.md.
 """
 import socket
 import struct
@@ -19,7 +19,7 @@ def cksum(data):
 
 
 class Room:
-    """A room controller and its TV, by default showing a TV channel."""
+    """A TV with a controller, by default showing a TV channel."""
 
     def __init__(self):
         self.mode, self.channel, self.program, self.slot = 1, 3, 0, (0, 0)

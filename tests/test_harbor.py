@@ -166,7 +166,7 @@ def test_launch_and_stop():
     unit = make_unit(d)
     unit.launch(12, 1)
     unit.stop(1)
-    assert d.sent == [(0x02, 0, 0), (0x13, 0x87FB, 0xA207), (0x11, 0, 0), (0x12, 0xFE, 0), (0x04, 3 << 8 | 12, 1),
+    assert d.sent == [(0x02, 0, 0), (0x13, 0x87FB, 0xA207), (0x11, 0, 0), (0x12, 0xFE, 0), (0x04, 2 << 8 | 12, 1),
                       (0x05, 0, 1)]
     assert unit.status == "connected"
 
@@ -334,6 +334,19 @@ def test_a_game_with_the_real_messages(sim, tv):
     sim.press(1001, A)
     wait_for(lambda: one.state == "browse")
     assert sim.routes == {} and sim.rooms[1001].channel == 11
+
+
+def test_each_gamecube_listens_to_the_controller_of_its_own_tv(sim, tv):
+    unit = FakeDevice()
+    for s in tv.screens:
+        s.gamecube = make_unit(unit)
+    for address in (1001, 70000):
+        sim.press(address, A)
+        sim.press(address, A)
+    wait_for(lambda: [s.state for s in tv.screens] == ["playing"] * 2)
+    listens = {index: value >> 8 for request, value, index in unit.sent if request == 0x04}
+    # The unit counts the controllers on the serial line from 0, the key server its slots from 1
+    assert listens == {0: sim.rooms[1001].slot[0] - 1, 1: sim.rooms[70000].slot[0] - 1} == {0: 1, 1: 2}
 
 
 def test_cancel_during_the_countdown(sim, tv):

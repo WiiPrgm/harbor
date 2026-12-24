@@ -27,13 +27,13 @@ extra_flags = []
 # server needs both channels: the controller goes to the menu or the GameCube together with the TV.
 [[screen]]
 name = "Screen 1"
-terminal = 1                # the number harbor gives the room controller on the key server, 1 to 120
-address = 0                 # the room controller's own address. 0 = not set. harbor logs the ones the key server finds.
+terminal = 1                # the number harbor gives the TV on the key server, 1 to 120
+address = 0                 # the TV's own address on the coax. 0 = not set. harbor logs the ones the key server finds.
 menu_channel = 0
 menu_program = 0            # 0 = analog channel, otherwise the program number on a digital one
 gamecube_channel = 0        # always an analog channel
 gamecube_slot = 0           # which GameCube of the unit (0 to 3)
-key_port = 0                # the key server's output for this GameCube. LodgeNet's site had 0 for both of its GameCubes.
+key_port = 0                # the key server's output to the GameCube unit. One serial line for all, so the same for all.
 monitor = 1                 # 1 = the leftmost
 
 [[screen]]

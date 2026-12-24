@@ -1,5 +1,5 @@
 """The key server (eICP / KSR-300) on the network: it brings the guests' key presses, sends a controller to a GameCube and
-changes the TV's channel.
+changes the TV's channel. A "terminal" is the TV's LodgeNet part: it has the controller port and answers over the coax.
 
 The messages, their order and all numbers are the ones LodgeNet's own server used, read from its programs. KEYSERVER.md has
 them with their sources. Nothing here has run on a real key server yet.
@@ -14,7 +14,7 @@ import threading
 import time
 from enum import IntEnum
 
-from .hardware import HardwareError, key_channel
+from .hardware import HardwareError, polling_slot
 
 TIMEOUT = 5                                 # seconds, for connecting and for each reply
 RETRY_SECONDS = 5
@@ -145,12 +145,12 @@ class Link:
 
 
 class Terminal:
-    """A room controller with its TV, and what its screen last asked for."""
+    """A TV with its controller port, and what its screen last asked for."""
 
     def __init__(self, screen, subslot):
         self.name, self.number, self.address = screen.name, screen.terminal, screen.address
         self.program, self.port, self.subslot = screen.menu_program, screen.key_port, subslot
-        self.game_slot = key_channel(screen.gamecube_slot)
+        self.game_slot = polling_slot(screen.gamecube_slot)
         self.route = None                   # polling slot of the GameCube that has the controller
         self.tuned = None                   # (channel, route)
         self.entry = None                   # the last key that took the terminal out of TV or game mode, with its time
@@ -184,7 +184,7 @@ class KeyServer:
     def route_keys(self, terminal, slot):
         t = self._usable(terminal)
         with t.lock:
-            t.route = key_channel(slot)
+            t.route = polling_slot(slot)
             self._route(t)
         self.log("KSR  terminal %d: controller goes to GameCube %d" % (terminal, slot))
 
@@ -421,7 +421,7 @@ class KeyServer:
             return
         number, what = struct.unpack_from("<HB", data)
         if what == DISCOVERED:
-            self._report("found a room controller with the address %d. To use it, put that in harbor.toml"
+            self._report("found a TV with the address %d. To use it, put that in harbor.toml"
                          % int.from_bytes(data[4:7], "big"))
         elif what == LOST and number in self.terminals:
             self.log("KSR  [%s] its terminal doesn't answer any more" % self.terminals[number].name)

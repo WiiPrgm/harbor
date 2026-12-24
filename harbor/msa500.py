@@ -5,7 +5,7 @@ after a USB error, so it can be plugged in or restarted while harbor runs.
 """
 import threading
 
-from .hardware import HardwareError, key_channel
+from .hardware import HardwareError, controller_number
 
 VID, PID = 0x1398, 0x0001
 IN = 0xC0                                   # vendor request, device to host
@@ -88,9 +88,11 @@ class Msa500:
         self.log("GC   %s: done" % name)
 
     def launch(self, bank, slot):
-        # LodgeNet's library sends this before every start and ignores the reply. It belongs to the controller data.
+        # The byte that follows FF at the start of the controller data on the serial line. LodgeNet's library sends this
+        # before every start and ignores the reply.
         self._command("SetSecondHeaderByte", 0x12, 0xFE, 0, None)
-        self._command("StartGame bank %d on GameCube %d" % (bank, slot), 0x04, key_channel(slot) << 8 | bank, slot, LAUNCH)
+        self._command("StartGame bank %d on GameCube %d" % (bank, slot), 0x04, controller_number(slot) << 8 | bank, slot,
+                      LAUNCH)
 
     def stop(self, slot):
         self._command("StopGame on GameCube %d" % slot, 0x05, 0, slot, STOP)
